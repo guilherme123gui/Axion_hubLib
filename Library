@@ -1,0 +1,4362 @@
+export type ThemeColor = Color3 | string | () -> Color3
+export type LibraryConfig = {
+	Title: string?,
+	Footer: string?,
+	ConfigFolder: string?,
+}
+export type ButtonConfig = {
+	Name: string?,
+	Text: string?,
+	Callback: (() -> ())?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	Debounce: number?,
+}
+export type ToggleConfig = {
+	Name: string?,
+	Default: boolean?,
+	Callback: ((boolean) -> ())?,
+	Flag: string?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	Icon: string?,
+	Debounce: number?,
+}
+export type SliderConfig = {
+	Name: string?,
+	Min: number?,
+	Max: number?,
+	Default: number?,
+	Increment: number?,
+	Rounding: number?,
+	Callback: ((number) -> ())?,
+	Flag: string?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	Unit: string?,
+	DirectInput: boolean?,
+	Debounce: number?,
+}
+export type DropdownConfig = {
+	Name: string?,
+	Options: { string }?,
+	List: { string }?,
+	MultiSelect: boolean?,
+	Default: any?,
+	Callback: ((any) -> ())?,
+	Flag: string?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	Searchable: boolean?,
+	Groups: { { Name: string, Options: { string } } }?,
+	Debounce: number?,
+}
+export type VirtualDropdownConfig = {
+	Name: string?,
+	Options: { string }?,
+	VisibleCount: number?,
+	MultiSelect: boolean?,
+	Default: any?,
+	Callback: ((any) -> ())?,
+	Flag: string?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	Debounce: number?,
+}
+export type KeybindConfig = {
+	Name: string?,
+	Default: EnumItem?,
+	Callback: (() -> ())?,
+	OnChange: ((EnumItem) -> ())?,
+	Flag: string?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	AllowModifiers: boolean?,
+	MultiKey: { EnumItem }?,
+}
+export type TextboxConfig = {
+	Name: string?,
+	Placeholder: string?,
+	Default: string?,
+	Callback: ((string, boolean) -> ())?,
+	Flag: string?,
+	ClearOnFocus: boolean?,
+	NumbersOnly: boolean?,
+	Sanitize: boolean?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	Debounce: number?,
+}
+export type ColorPickerConfig = {
+	Name: string?,
+	Default: Color3?,
+	Callback: ((Color3) -> ())?,
+	Flag: string?,
+	Tooltip: string?,
+	TooltipDelay: number?,
+	Presets: { Color3 }?,
+}
+export type NotificationConfig = {
+	Title: string?,
+	Description: string?,
+	Content: string?,
+	Duration: number?,
+	Time: number?,
+	Type: string?,
+	Priority: number?,
+	Actions: { { Text: string, Callback: () -> () } }?,
+}
+export type ParagraphConfig = {
+	Title: string?,
+	Content: string?,
+	Markdown: boolean?,
+}
+export type ConfirmConfig = {
+	Title: string?,
+	Description: string?,
+	OnConfirm: (() -> ())?,
+	OnCancel: (() -> ())?,
+	ConfirmText: string?,
+	CancelText: string?,
+}
+export type ToastConfig = {
+	Text: string?,
+	Duration: number?,
+	Type: string?,
+}
+export type ContextMenuOption = {
+	Text: string?,
+	Icon: string?,
+	Callback: (() -> ())?,
+	Separator: boolean?,
+}
+export type TourStep = {
+	TargetElement: any?,
+	Title: string?,
+	Description: string?,
+}
+
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
+local SoundService = game:GetService("SoundService")
+
+local IsMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled
+
+local FileSystemSupport = (type(isfolder) == "function")
+	and (type(makefolder) == "function")
+	and (type(writefile) == "function")
+	and (type(isfile) == "function")
+	and (type(readfile) == "function")
+	and (type(delfile) == "function")
+	and (type(listfiles) == "function")
+
+local function xorByte(byte: number, key: number): string
+	if bit32 and bit32.bxor then
+		return string.char(bit32.bxor(byte, key))
+	end
+	local result = 0
+	local bitVal = 1
+	for _ = 0, 7 do
+		local b1 = byte % 2
+		local b2 = key % 2
+		if b1 ~= b2 then
+			result = result + bitVal
+		end
+		byte = math.floor(byte / 2)
+		key = math.floor(key / 2)
+		bitVal = bitVal * 2
+	end
+	return string.char(result)
+end
+
+local function GetGuiParent(): Instance
+	local success, hui = pcall(function()
+		return gethui()
+	end)
+	if success and hui then
+		return hui
+	end
+	return Player:WaitForChild("PlayerGui")
+end
+
+local function HttpRequest(url: string, method: string?, headers: { [string]: string }?, body: string?): (boolean, any)
+	local requestFn = nil
+	pcall(function()
+		if type(request) == "function" then requestFn = request end
+	end)
+	if not requestFn then
+		pcall(function()
+			if type(http_request) == "function" then requestFn = http_request end
+		end)
+	end
+	if not requestFn then
+		pcall(function()
+			if syn and type(syn.request) == "function" then requestFn = syn.request end
+		end)
+	end
+	if not requestFn then
+		pcall(function()
+			if fluxus and type(fluxus.request) == "function" then requestFn = fluxus.request end
+		end)
+	end
+	if not requestFn then return false, "No HTTP function available" end
+	local ok, result = pcall(requestFn, {
+		Url = url,
+		Method = method or "POST",
+		Headers = headers or { ["Content-Type"] = "application/json" },
+		Body = body
+	})
+	return ok, result
+end
+
+local ConnectionPool = {}
+ConnectionPool.__index = ConnectionPool
+
+function ConnectionPool.new()
+	return setmetatable({ connections = {} }, ConnectionPool)
+end
+
+function ConnectionPool:Add(conn)
+	table.insert(self.connections, conn)
+	return conn
+end
+
+function ConnectionPool:DisconnectAll()
+	for _, conn in ipairs(self.connections) do
+		if typeof(conn) == "RBXScriptConnection" then
+			if conn.Connected then conn:Disconnect() end
+		elseif type(conn) == "table" and conn.Disconnect then
+			pcall(function() conn:Disconnect() end)
+		end
+	end
+	self.connections = {}
+end
+
+function ConnectionPool:Remove(conn)
+	for i, c in ipairs(self.connections) do
+		if c == conn then
+			table.remove(self.connections, i)
+			break
+		end
+	end
+end
+
+function ConnectionPool:Count()
+	return #self.connections
+end
+
+local EventEmitter = {}
+EventEmitter.__index = EventEmitter
+
+function EventEmitter.new()
+	return setmetatable({
+		_listeners = {}
+	}, EventEmitter)
+end
+
+function EventEmitter:On(event, callback)
+	self._listeners[event] = self._listeners[event] or {}
+	table.insert(self._listeners[event], callback)
+	return function()
+		local idx = table.find(self._listeners[event], callback)
+		if idx then table.remove(self._listeners[event], idx) end
+	end
+end
+
+function EventEmitter:Once(event, callback)
+	local unsub
+	unsub = self:On(event, function(...)
+		if unsub then unsub() end
+		callback(...)
+	end)
+	return unsub
+end
+
+function EventEmitter:Emit(event, ...)
+	local listeners = self._listeners[event]
+	if not listeners then return end
+	for _, cb in ipairs(listeners) do
+		task.spawn(cb, ...)
+	end
+end
+
+function EventEmitter:RemoveAll(event)
+	if event then
+		self._listeners[event] = nil
+	else
+		self._listeners = {}
+	end
+end
+
+local Validators = {
+	string = function(v, min, max)
+		if type(v) ~= "string" then return false end
+		local len = #v
+		if min and len < min then return false end
+		if max and len > max then return false end
+		return true
+	end,
+	number = function(v, min, max)
+		if type(v) ~= "number" then return false end
+		if min and v < min then return false end
+		if max and v > max then return false end
+		return true
+	end,
+	boolean = function(v)
+		return type(v) == "boolean"
+	end,
+	color3 = function(v)
+		return typeof(v) == "Color3"
+	end,
+	["function"] = function(v)
+		return type(v) == "function"
+	end,
+	table = function(v)
+		return type(v) == "table"
+	end,
+	enumitem = function(v)
+		return typeof(v) == "EnumItem"
+	end,
+}
+
+local function ValidateConfig(config, schema)
+	if type(config) ~= "table" then
+		return false, "Config must be a table"
+	end
+	for key, rules in pairs(schema) do
+		local value = config[key]
+		if rules.required and value == nil then
+			return false, string.format("Missing required field: %s", key)
+		end
+		if value ~= nil and rules.type then
+			local validator = Validators[rules.type]
+			if validator then
+				if not validator(value, rules.min, rules.max) then
+					return false, string.format("Invalid type for field: %s (expected %s)", key, rules.type)
+				end
+			end
+		end
+	end
+	return true
+end
+
+local ElementBase = {}
+ElementBase.__index = ElementBase
+
+function ElementBase:SetVisible(visible)
+	if self.frame then
+		self.frame.Visible = visible
+	end
+	return self
+end
+
+function ElementBase:IsVisible()
+	if self.frame then
+		return self.frame.Visible
+	end
+	return false
+end
+
+function ElementBase:SetTooltip(text)
+	if self._tooltipLabel then
+		self._tooltipLabel.Text = text or ""
+	end
+	return self
+end
+
+function ElementBase:Destroy()
+	if self._pool then
+		self._pool:DisconnectAll()
+	end
+	if self.frame then
+		self.frame:Destroy()
+		self.frame = nil
+	end
+end
+
+function ElementBase:GetFrame()
+	return self.frame
+end
+
+local function CreateElement(overrides)
+	local obj = setmetatable({}, { __index = ElementBase })
+	obj._pool = ConnectionPool.new()
+	if overrides then
+		for k, v in pairs(overrides) do
+			obj[k] = v
+		end
+	end
+	return obj
+end
+
+local TweenInfoCache = {}
+
+local function GetTweenInfo(duration, style, direction)
+	local d = duration or 0.15
+	local s = style or Enum.EasingStyle.Quint
+	local dir = direction or Enum.EasingDirection.Out
+	local key = string.format("%.3f_%s_%s", d, tostring(s), tostring(dir))
+	if not TweenInfoCache[key] then
+		TweenInfoCache[key] = TweenInfo.new(d, s, dir)
+	end
+	return TweenInfoCache[key]
+end
+
+local function Create(class: string, props: { [string]: any }?, children: { Instance }?): Instance
+	local obj = Instance.new(class)
+	local parent = nil
+	for k, v in pairs(props or {}) do
+		if k == "Parent" then
+			parent = v
+		else
+			pcall(function() obj[k] = v end)
+		end
+	end
+	local accessibleDesc = (props and props.AccessibleDescription) or (props and props.Text) or nil
+	if accessibleDesc then
+		pcall(function() obj.AccessibleDescription = accessibleDesc end)
+	end
+	for _, c in pairs(children or {}) do
+		c.Parent = obj
+	end
+	if parent then
+		obj.Parent = parent
+	end
+	return obj
+end
+
+local function Debounce(fn: (...any) -> ...any, delay: number): (...any) -> ()
+	local lastCall = 0
+	return function(...)
+		local now = os.clock()
+		if now - lastCall >= delay then
+			lastCall = now
+			fn(...)
+		end
+	end
+end
+
+local function MarkdownToRichText(text: string): string
+	local result = text
+	result = result:gsub("%*%*(.-)%*%*", "<b>%1</b>")
+	result = result:gsub("%*(.-)%*", "<i>%1</i>")
+	result = result:gsub("__(.-)__", "<u>%1</u>")
+	result = result:gsub("~~(.-)~~", "<s>%1</s>")
+	result = result:gsub("`(.-)`", '<font face="RobotoMono">%1</font>')
+	return result
+end
+
+local function CopyToClipboard(text: string): boolean
+	local ok = pcall(function()
+		if type(setclipboard) == "function" then
+			setclipboard(text)
+		elseif type(toclipboard) == "function" then
+			toclipboard(text)
+		end
+	end)
+	return ok
+end
+
+local Library = {}
+Library.__index = Library
+Library.Version = "3.0.0"
+Library.Build = "2025.01"
+Library.ToggleKey = Enum.KeyCode.RightControl
+Library.Windows = {}
+Library.Plugins = {}
+Library._customThemes = {}
+Library.SoundsEnabled = false
+Library.AccessibilityMode = false
+Library.MobileScale = IsMobile and 0.85 or 1
+
+local SoundIds = {
+	Click = "rbxassetid://6895079853",
+	Toggle = "rbxassetid://6895079853",
+	Hover = "rbxassetid://6895079853",
+	Notification = "rbxassetid://6895079853",
+	Error = "rbxassetid://6895079853",
+	Success = "rbxassetid://6895079853",
+}
+
+local function PlaySound(soundType: string)
+	if not Library.SoundsEnabled then return end
+	local id = SoundIds[soundType]
+	if not id then return end
+	pcall(function()
+		local sound = Instance.new("Sound")
+		sound.SoundId = id
+		sound.Volume = 0.3
+		sound.PlayOnRemove = false
+		sound.Parent = SoundService
+		sound:Play()
+		sound.Ended:Connect(function()
+			sound:Destroy()
+		end)
+	end)
+end
+
+function Library:EnableSounds(enabled: boolean?)
+	Library.SoundsEnabled = enabled ~= false
+end
+
+function Library:SetSoundId(soundType: string, assetId: string)
+	SoundIds[soundType] = assetId
+end
+
+local DefaultFont = Enum.Font.Gotham
+local DefaultFontBold = Enum.Font.GothamBold
+local DefaultFontSemibold = Enum.Font.GothamSemibold
+local AccessibilityFontSize = 0
+
+function Library:SetFont(fontEnum: Enum.Font)
+	if typeof(fontEnum) == "EnumItem" then
+		DefaultFont = fontEnum
+	end
+end
+
+function Library:SetFontBold(fontEnum: Enum.Font)
+	if typeof(fontEnum) == "EnumItem" then
+		DefaultFontBold = fontEnum
+	end
+end
+
+function Library:SetFontSemibold(fontEnum: Enum.Font)
+	if typeof(fontEnum) == "EnumItem" then
+		DefaultFontSemibold = fontEnum
+	end
+end
+
+function Library:SetAccessibility(enabled: boolean)
+	Library.AccessibilityMode = enabled
+	AccessibilityFontSize = enabled and 2 or 0
+end
+
+function Library:SetMobileScale(scale: number)
+	Library.MobileScale = math.clamp(scale, 0.5, 1.5)
+	for _, win in ipairs(Library.Windows) do
+		if win.Main and win.Main.Parent then
+			if IsMobile then
+				local baseW = 420
+				local baseH = 520
+				local newW = math.floor(baseW * Library.MobileScale)
+				local newH = math.floor(baseH * Library.MobileScale)
+				win.TargetSize = UDim2.fromOffset(newW, newH)
+				if win.Open then
+					TweenService:Create(win.Main, GetTweenInfo(0.3, Enum.EasingStyle.Quint), { Size = win.TargetSize }):Play()
+				end
+			end
+		end
+	end
+end
+
+Library.Locale = "en"
+Library.Translations = {
+	en = {
+		settings = "Settings",
+		ui_settings = "UI Settings",
+		ui_settings_desc = "Manage interface preferences, keybindings, themes, and saved configurations.",
+		toggle_key = "Toggle Key",
+		light_theme = "Light Theme",
+		high_contrast = "High Contrast",
+		configurations = "Configurations",
+		config_name = "Config Name",
+		enter_config_name = "Enter config name...",
+		saved_configs = "Saved Configs",
+		save_config = "Save Config",
+		save_encrypted = "Save Config (Encrypted)",
+		load_config = "Load Config",
+		delete_config = "Delete Config",
+		refresh_list = "Refresh Config List",
+		unload_ui = "Unload UI",
+		undo = "Undo",
+		redo = "Redo",
+		compact_mode = "Compact Mode",
+		collapse_sidebar = "Collapse Sidebar",
+		search_tabs = "Search Tabs",
+		filter_tabs = "Type to filter tabs...",
+		apply = "Apply",
+		none = "None",
+		notification = "Notification",
+		config_saved = "Config Saved",
+		config_loaded = "Config Loaded",
+		config_deleted = "Config Deleted",
+		save_error = "Save Error",
+		load_error = "Load Error",
+		delete_error = "Delete Error",
+		error = "Error",
+		enter_name_prompt = "Please enter a config name.",
+		config_too_large = "Config too large (max 10KB)",
+		input_blocked = "Input Blocked",
+		special_chars_blocked = "Special characters are not allowed.",
+		premium_user = "Premium User",
+		color_picker = "Color Picker",
+		rgb_mode = "RGB",
+		hsv_mode = "HSV",
+		hex_code = "Hex",
+		confirm = "Confirm",
+		cancel = "Cancel",
+		copied = "Copied!",
+		auto_save = "Auto Save",
+		profiles = "Profiles",
+		profile_name = "Profile Name",
+		create_profile = "Create Profile",
+		switch_profile = "Switch Profile",
+		delete_profile = "Delete Profile",
+		accessibility = "Accessibility",
+		sounds = "Sound Effects",
+		mobile_scale = "Mobile Scale",
+		search_elements = "Search Elements",
+		tour_next = "Next",
+		tour_prev = "Previous",
+		tour_finish = "Finish",
+		tour_step = "Step",
+		encrypt_config = "Encrypt Config",
+		refreshed = "Refreshed",
+		import_export = "Import / Export",
+		config_data = "Config Data",
+		export_config = "Export Config",
+		import_config = "Import Config",
+		undo_applied = "Undo applied",
+		nothing_to_undo = "Nothing to undo",
+		redo_applied = "Redo applied",
+		nothing_to_redo = "Nothing to redo",
+		reset_defaults = "Reset to Defaults",
+		reset_confirm = "Are you sure you want to reset all flags to defaults?",
+		reset = "Reset",
+		reset_success = "All flags reset to defaults.",
+		about = "About",
+		history = "History",
+		configs = "Configs",
+		refresh_configs = "Refresh Configs",
+	},
+	pt = {
+		settings = "Configurações",
+		ui_settings = "Configurações da UI",
+		ui_settings_desc = "Gerencie preferências da interface, teclas de atalho, temas e configurações salvas.",
+		toggle_key = "Tecla de Alternância",
+		light_theme = "Tema Claro",
+		high_contrast = "Alto Contraste",
+		configurations = "Configurações",
+		config_name = "Nome da Config",
+		enter_config_name = "Digite o nome da config...",
+		saved_configs = "Configs Salvas",
+		save_config = "Salvar Config",
+		save_encrypted = "Salvar Config (Criptografada)",
+		load_config = "Carregar Config",
+		delete_config = "Deletar Config",
+		refresh_list = "Atualizar Lista",
+		unload_ui = "Descarregar UI",
+		undo = "Desfazer",
+		redo = "Refazer",
+		compact_mode = "Modo Compacto",
+		collapse_sidebar = "Recolher Sidebar",
+		search_tabs = "Buscar Abas",
+		filter_tabs = "Digite para filtrar abas...",
+		apply = "Aplicar",
+		none = "Nenhum",
+		notification = "Notificação",
+		config_saved = "Config Salva",
+		config_loaded = "Config Carregada",
+		config_deleted = "Config Deletada",
+		save_error = "Erro ao Salvar",
+		load_error = "Erro ao Carregar",
+		delete_error = "Erro ao Deletar",
+		error = "Erro",
+		enter_name_prompt = "Por favor, digite um nome para a config.",
+		config_too_large = "Config muito grande (máx 10KB)",
+		input_blocked = "Entrada Bloqueada",
+		special_chars_blocked = "Caracteres especiais não são permitidos.",
+		premium_user = "Usuário Premium",
+		color_picker = "Seletor de Cores",
+		rgb_mode = "RGB",
+		hsv_mode = "HSV",
+		hex_code = "Hex",
+		confirm = "Confirmar",
+		cancel = "Cancelar",
+		copied = "Copiado!",
+		auto_save = "Salvamento Automático",
+		profiles = "Perfis",
+		profile_name = "Nome do Perfil",
+		create_profile = "Criar Perfil",
+		switch_profile = "Trocar Perfil",
+		delete_profile = "Deletar Perfil",
+		accessibility = "Acessibilidade",
+		sounds = "Efeitos Sonoros",
+		mobile_scale = "Escala Mobile",
+		search_elements = "Buscar Elementos",
+		tour_next = "Próximo",
+		tour_prev = "Anterior",
+		tour_finish = "Finalizar",
+		tour_step = "Passo",
+		encrypt_config = "Criptografar Config",
+		refreshed = "Atualizado",
+		import_export = "Importar / Exportar",
+		config_data = "Dados da Config",
+		export_config = "Exportar Config",
+		import_config = "Importar Config",
+		undo_applied = "Desfazer aplicado",
+		nothing_to_undo = "Nada para desfazer",
+		redo_applied = "Refazer aplicado",
+		nothing_to_redo = "Nada para refazer",
+		reset_defaults = "Restaurar Padrões",
+		reset_confirm = "Tem certeza que deseja restaurar todos os flags para os padrões?",
+		reset = "Restaurar",
+		reset_success = "Todos os flags restaurados para os padrões.",
+		about = "Sobre",
+		history = "Histórico",
+		configs = "Configs",
+		refresh_configs = "Atualizar Configs",
+	},
+}
+
+function Library:SetLocale(locale: string)
+	if Library.Translations[locale] then
+		Library.Locale = locale
+	end
+end
+
+function Library:SetLanguage(lang: string)
+	Library:SetLocale(lang)
+end
+
+function Library:T(key: string): string
+	local t = Library.Translations[Library.Locale]
+	if t and t[key] then return t[key] end
+	local en = Library.Translations.en
+	if en and en[key] then return en[key] end
+	return key
+end
+
+local PluginClass = {}
+PluginClass.__index = PluginClass
+
+function PluginClass.new(name, options)
+	options = options or {}
+	return setmetatable({
+		name = name,
+		version = options.version or "1.0.0",
+		dependencies = options.dependencies or {},
+		onInit = options.onInit,
+		onEnable = options.onEnable,
+		onDisable = options.onDisable,
+		enabled = false,
+		_window = nil,
+	}, PluginClass)
+end
+
+function PluginClass:Enable(window)
+	self._window = window
+	if self.onInit and not self._initialized then
+		local ok, err = pcall(self.onInit, window)
+		if not ok then
+			warn(string.format("[Plugin %s] Init failed: %s", self.name, err))
+			return false
+		end
+		self._initialized = true
+	end
+	if self.onEnable then
+		local ok, err = pcall(self.onEnable, window)
+		if not ok then
+			warn(string.format("[Plugin %s] Enable failed: %s", self.name, err))
+			return false
+		end
+	end
+	self.enabled = true
+	return true
+end
+
+function PluginClass:Disable()
+	if self.onDisable and self._window then
+		local ok, err = pcall(self.onDisable, self._window)
+		if not ok then
+			warn(string.format("[Plugin %s] Disable failed: %s", self.name, err))
+		end
+	end
+	self.enabled = false
+end
+
+function Library:RegisterPlugin(name: string, initFnOrPlugin: any)
+	if type(initFnOrPlugin) == "function" then
+		Library.Plugins[name] = PluginClass.new(name, { onEnable = initFnOrPlugin })
+	elseif type(initFnOrPlugin) == "table" then
+		if getmetatable(initFnOrPlugin) == PluginClass then
+			Library.Plugins[name] = initFnOrPlugin
+		else
+			Library.Plugins[name] = PluginClass.new(name, initFnOrPlugin)
+		end
+	end
+end
+
+function Library:UnregisterPlugin(name: string)
+	local plugin = Library.Plugins[name]
+	if plugin and plugin.enabled then
+		plugin:Disable()
+	end
+	Library.Plugins[name] = nil
+end
+
+function Library:CreatePlugin(name: string, options: any)
+	return PluginClass.new(name, options)
+end
+
+local Theme = {
+	Primary = Color3.fromRGB(255, 50, 50),
+	PrimaryDark = Color3.fromRGB(180, 30, 30),
+	PrimaryGlow = Color3.fromRGB(255, 100, 100),
+	Background = Color3.fromRGB(8, 8, 8),
+	BackgroundSecondary = Color3.fromRGB(15, 15, 15),
+	BackgroundTertiary = Color3.fromRGB(22, 22, 22),
+	Surface = Color3.fromRGB(18, 18, 18),
+	SurfaceHover = Color3.fromRGB(28, 28, 28),
+	SurfaceActive = Color3.fromRGB(35, 35, 35),
+	Border = Color3.fromRGB(40, 40, 40),
+	BorderActive = Color3.fromRGB(255, 50, 50),
+	Text = Color3.fromRGB(255, 255, 255),
+	TextSecondary = Color3.fromRGB(180, 180, 180),
+	TextMuted = Color3.fromRGB(100, 100, 100),
+	Success = Color3.fromRGB(57, 255, 20),
+	Warning = Color3.fromRGB(255, 193, 7),
+	Error = Color3.fromRGB(255, 82, 82),
+	Info = Color3.fromRGB(33, 150, 243),
+	Shadow = Color3.fromRGB(0, 0, 0),
+	ToggleOn = Color3.fromRGB(255, 50, 50),
+	ToggleOff = Color3.fromRGB(60, 60, 60),
+	Disabled = Color3.fromRGB(50, 50, 50),
+	DisabledText = Color3.fromRGB(80, 80, 80),
+}
+
+local DarkColors = {}
+for k, v in pairs(Theme) do DarkColors[k] = v end
+
+local LightColors = {
+	Primary = Color3.fromRGB(255, 50, 50),
+	PrimaryDark = Color3.fromRGB(180, 30, 30),
+	PrimaryGlow = Color3.fromRGB(255, 100, 100),
+	Background = Color3.fromRGB(245, 245, 245),
+	BackgroundSecondary = Color3.fromRGB(255, 255, 255),
+	BackgroundTertiary = Color3.fromRGB(235, 235, 235),
+	Surface = Color3.fromRGB(230, 230, 230),
+	SurfaceHover = Color3.fromRGB(215, 215, 215),
+	SurfaceActive = Color3.fromRGB(200, 200, 200),
+	Border = Color3.fromRGB(200, 200, 200),
+	BorderActive = Color3.fromRGB(255, 50, 50),
+	Text = Color3.fromRGB(20, 20, 20),
+	TextSecondary = Color3.fromRGB(80, 80, 80),
+	TextMuted = Color3.fromRGB(120, 120, 120),
+	Success = Color3.fromRGB(30, 180, 10),
+	Warning = Color3.fromRGB(220, 150, 0),
+	Error = Color3.fromRGB(220, 50, 50),
+	Info = Color3.fromRGB(33, 150, 243),
+	Shadow = Color3.fromRGB(150, 150, 150),
+	ToggleOn = Color3.fromRGB(255, 50, 50),
+	ToggleOff = Color3.fromRGB(180, 180, 180),
+	Disabled = Color3.fromRGB(210, 210, 210),
+	DisabledText = Color3.fromRGB(160, 160, 160),
+}
+
+local HighContrastColors = {
+	Primary = Color3.fromRGB(255, 0, 0),
+	PrimaryDark = Color3.fromRGB(200, 0, 0),
+	PrimaryGlow = Color3.fromRGB(255, 100, 100),
+	Background = Color3.fromRGB(0, 0, 0),
+	BackgroundSecondary = Color3.fromRGB(10, 10, 10),
+	BackgroundTertiary = Color3.fromRGB(20, 20, 20),
+	Surface = Color3.fromRGB(15, 15, 15),
+	SurfaceHover = Color3.fromRGB(40, 40, 40),
+	SurfaceActive = Color3.fromRGB(60, 60, 60),
+	Border = Color3.fromRGB(255, 255, 255),
+	BorderActive = Color3.fromRGB(255, 0, 0),
+	Text = Color3.fromRGB(255, 255, 255),
+	TextSecondary = Color3.fromRGB(220, 220, 220),
+	TextMuted = Color3.fromRGB(180, 180, 180),
+	Success = Color3.fromRGB(0, 255, 0),
+	Warning = Color3.fromRGB(255, 255, 0),
+	Error = Color3.fromRGB(255, 0, 0),
+	Info = Color3.fromRGB(0, 150, 255),
+	Shadow = Color3.fromRGB(0, 0, 0),
+	ToggleOn = Color3.fromRGB(255, 0, 0),
+	ToggleOff = Color3.fromRGB(100, 100, 100),
+	Disabled = Color3.fromRGB(30, 30, 30),
+	DisabledText = Color3.fromRGB(100, 100, 100),
+}
+
+local CurrentThemeMode = "dark"
+
+local ThemeRegistry = setmetatable({}, { __mode = "k" })
+
+local function ResolveThemeValue(themeKeyOrFunc: ThemeColor): Color3?
+	if type(themeKeyOrFunc) == "string" then
+		return Theme[themeKeyOrFunc]
+	end
+	if type(themeKeyOrFunc) == "function" then
+		return themeKeyOrFunc()
+	end
+	return themeKeyOrFunc
+end
+
+local function RegisterTheme(instance: Instance, property: string, themeKeyOrFunc: ThemeColor, tweenDuration: number?)
+	if not instance then return end
+	if not ThemeRegistry[instance] then
+		ThemeRegistry[instance] = {}
+	end
+	ThemeRegistry[instance][property] = { resolver = themeKeyOrFunc, duration = tweenDuration }
+	local value = ResolveThemeValue(themeKeyOrFunc)
+	if value ~= nil then
+		pcall(function() instance[property] = value end)
+	end
+end
+
+local function CleanupThemeRegistry()
+	for inst, _ in pairs(ThemeRegistry) do
+		if typeof(inst) ~= "Instance" or not inst.Parent then
+			ThemeRegistry[inst] = nil
+		end
+	end
+end
+
+local function ApplyThemeToRegistry()
+	CleanupThemeRegistry()
+	for inst, props in pairs(ThemeRegistry) do
+		for prop, binding in pairs(props) do
+			local value = ResolveThemeValue(binding.resolver)
+			if value ~= nil then
+				local duration = binding.duration
+				if duration and duration > 0 then
+					local ok = pcall(function()
+						local info = GetTweenInfo(duration, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+						TweenService:Create(inst, info, { [prop] = value }):Play()
+					end)
+					if not ok then
+						pcall(function() inst[prop] = value end)
+					end
+				else
+					pcall(function() inst[prop] = value end)
+				end
+			end
+		end
+	end
+end
+
+local function ApplyTheme(mode: string)
+	if mode == true then mode = "light" end
+	if mode == false then mode = "dark" end
+	CurrentThemeMode = mode
+	local target = DarkColors
+	if mode == "light" then
+		target = LightColors
+	elseif mode == "highcontrast" then
+		target = HighContrastColors
+	elseif Library._customThemes and Library._customThemes[mode] then
+		target = Library._customThemes[mode]
+	end
+	for k, v in pairs(target) do
+		Theme[k] = v
+	end
+	ApplyThemeToRegistry()
+end
+
+function Library:RegisterCustomTheme(name: string, themeTable: { [string]: Color3 })
+	local baseTheme = (name == "light") and LightColors or DarkColors
+	local custom = {}
+	for k, v in pairs(baseTheme) do
+		custom[k] = themeTable[k] or v
+	end
+	Library._customThemes[name] = custom
+end
+
+function Library:EnableHighContrast()
+	ApplyTheme("highcontrast")
+end
+
+function Library:SetCustomTheme(themeTable: { [string]: Color3 })
+	if type(themeTable) ~= "table" then return end
+	for key, color in pairs(themeTable) do
+		if typeof(color) == "Color3" and Theme[key] ~= nil then
+			Theme[key] = color
+		end
+	end
+	CurrentThemeMode = "custom"
+	ApplyThemeToRegistry()
+end
+
+function Library:GetCurrentTheme(): string
+	return CurrentThemeMode
+end
+
+function Library:GetThemeColors(): { [string]: Color3 }
+	local copy = {}
+	for k, v in pairs(Theme) do
+		copy[k] = v
+	end
+	return copy
+end
+
+function Library:SaveUserTheme()
+	if not FileSystemSupport then return end
+	pcall(function()
+		if not isfolder("DcusConfigs") then makefolder("DcusConfigs") end
+		writefile("DcusConfigs/_theme.txt", CurrentThemeMode or "dark")
+	end)
+end
+
+function Library:LoadUserTheme()
+	if not FileSystemSupport then return end
+	pcall(function()
+		if isfile("DcusConfigs/_theme.txt") then
+			local mode = readfile("DcusConfigs/_theme.txt")
+			if mode and (mode == "dark" or mode == "light" or mode == "highcontrast" or Library._customThemes[mode]) then
+				ApplyTheme(mode)
+			end
+		end
+	end)
+end
+
+ApplyTheme("dark")
+
+task.spawn(function()
+	while task.wait(30) do
+		CleanupThemeRegistry()
+	end
+end)
+
+local AnimSpeed = { Fast = 0.1, Normal = 0.15, Slow = 0.2, VerySlow = 0.3 }
+
+local function Tween(instance: Instance, goals: { [string]: any }, duration: number?, style: EnumItem?, direction: EnumItem?, callback: (() -> ())?): Tween
+	local info = GetTweenInfo(
+		duration or AnimSpeed.Normal,
+		style or Enum.EasingStyle.Quint,
+		direction or Enum.EasingDirection.Out
+	)
+	local tween = TweenService:Create(instance, info, goals)
+	if callback then
+		tween.Completed:Connect(function() callback() end)
+	end
+	tween:Play()
+	return tween
+end
+
+local function Corner(instance: Instance, radius: number?): UICorner
+	return Create("UICorner", { CornerRadius = UDim.new(0, radius or 8), Parent = instance })
+end
+
+local function Stroke(instance: Instance, colorOrKey: (string | Color3)?, thickness: number?, transparency: number?): UIStroke
+	local stroke = Create("UIStroke", {
+		Thickness = thickness or 1,
+		Transparency = transparency or 0,
+		Parent = instance,
+	})
+	if type(colorOrKey) == "string" then
+		RegisterTheme(stroke, "Color", colorOrKey, 0.35)
+	else
+		stroke.Color = colorOrKey or Theme.Border
+	end
+	return stroke
+end
+
+local function Padding(instance: Instance, top: number?, bottom: number?, left: number?, right: number?): UIPadding
+	return Create("UIPadding", {
+		PaddingTop = UDim.new(0, top or 0),
+		PaddingBottom = UDim.new(0, bottom or 0),
+		PaddingLeft = UDim.new(0, left or 0),
+		PaddingRight = UDim.new(0, right or 0),
+		Parent = instance,
+	})
+end
+
+local function List(instance: Instance, padding: number?, sortOrder: EnumItem?, fillDirection: EnumItem?): UIListLayout
+	return Create("UIListLayout", {
+		Padding = UDim.new(0, padding or 6),
+		SortOrder = sortOrder or Enum.SortOrder.LayoutOrder,
+		FillDirection = fillDirection or Enum.FillDirection.Vertical,
+		Parent = instance,
+	})
+end
+
+local function Shadow(instance: Instance, transparency: number?): ImageLabel
+	local shadow = Create("ImageLabel", {
+		Name = "Shadow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0.5, 0, 0.5, 4),
+		Size = UDim2.new(1, 24, 1, 24),
+		ZIndex = instance.ZIndex - 1,
+		Image = "rbxassetid://6014261993",
+		ImageColor3 = Theme.Shadow,
+		ImageTransparency = transparency or 0.5,
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = Rect.new(49, 49, 450, 450),
+		Parent = instance,
+	})
+	RegisterTheme(shadow, "ImageColor3", "Shadow", 0.35)
+	return shadow
+end
+
+local function Ripple(button: Instance, x: number, y: number)
+	local ripple = Create("Frame", {
+		Name = "Ripple",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = Theme.Primary,
+		BackgroundTransparency = 0.7,
+		Position = UDim2.new(0, x, 0, y),
+		Size = UDim2.new(0, 0, 0, 0),
+		ZIndex = button.ZIndex + 1,
+		Parent = button,
+	})
+	Corner(ripple, 999)
+	RegisterTheme(ripple, "BackgroundColor3", "Primary", 0.35)
+	local maxSize = math.max(button.AbsoluteSize.X, button.AbsoluteSize.Y) * 2.5
+	Tween(ripple, { Size = UDim2.new(0, maxSize, 0, maxSize), BackgroundTransparency = 1 }, 0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, function()
+		if ripple and ripple.Parent then ripple:Destroy() end
+	end)
+end
+
+local function Gradient(instance: Instance, colors: { ThemeColor }, rotation: number?): UIGradient
+	local function buildSequence(): ColorSequence
+		local keypoints = {}
+		for i, color in ipairs(colors) do
+			local resolved = ResolveThemeValue(color)
+			table.insert(keypoints, ColorSequenceKeypoint.new((i - 1) / math.max(#colors - 1, 1), resolved))
+		end
+		return ColorSequence.new(keypoints)
+	end
+	local gradient = Create("UIGradient", { Color = buildSequence(), Rotation = rotation or 90, Parent = instance })
+	RegisterTheme(gradient, "Color", buildSequence, nil)
+	return gradient
+end
+
+local function AddTooltip(parent: Instance, tooltipText: string, guiParent: Instance, delay: number?, richText: boolean?)
+	if not tooltipText or tooltipText == "" then return end
+	delay = delay or 0.3
+
+	local tooltip = Create("TextLabel", {
+		Text = tooltipText,
+		RichText = richText ~= false,
+		Font = DefaultFont,
+		TextSize = 11 + AccessibilityFontSize,
+		TextColor3 = Theme.Text,
+		BackgroundColor3 = Theme.BackgroundSecondary,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Visible = false,
+		ZIndex = 500,
+		Parent = guiParent,
+	})
+	RegisterTheme(tooltip, "TextColor3", "Text", 0.35)
+	RegisterTheme(tooltip, "BackgroundColor3", "BackgroundSecondary", 0.35)
+	Corner(tooltip, 6)
+	Stroke(tooltip, "Border", 1, 0.4)
+	Padding(tooltip, 6, 6, 8, 8)
+
+	local tooltipPool = ConnectionPool.new()
+	local tooltipTask = nil
+
+	tooltipPool:Add(parent.MouseEnter:Connect(function()
+		if tooltipTask then pcall(task.cancel, tooltipTask) end
+		tooltipTask = task.delay(delay, function()
+			tooltip.Visible = true
+		end)
+	end))
+	tooltipPool:Add(parent.MouseLeave:Connect(function()
+		if tooltipTask then pcall(task.cancel, tooltipTask); tooltipTask = nil end
+		tooltip.Visible = false
+	end))
+
+	local moveConn = UIS.InputChanged:Connect(function(input)
+		if not tooltip.Visible then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			tooltip.Position = UDim2.fromOffset(input.Position.X + 14, input.Position.Y + 14)
+		end
+	end)
+	tooltipPool:Add(moveConn)
+
+	return { tooltip = tooltip, pool = tooltipPool, moveConn = moveConn }
+end
+
+local function UDim2Lerp(a: UDim2, b: UDim2, t: number): UDim2
+	return UDim2.new(
+		a.X.Scale + (b.X.Scale - a.X.Scale) * t,
+		a.X.Offset + (b.X.Offset - a.X.Offset) * t,
+		a.Y.Scale + (b.Y.Scale - a.Y.Scale) * t,
+		a.Y.Offset + (b.Y.Offset - a.Y.Offset) * t
+	)
+end
+
+local function rgbToHsv(r: number, g: number, b: number): (number, number, number)
+	r, g, b = r / 255, g / 255, b / 255
+	local maxC = math.max(r, g, b)
+	local minC = math.min(r, g, b)
+	local h, s, v = 0, 0, maxC
+	local d = maxC - minC
+	s = maxC == 0 and 0 or d / maxC
+	if d > 0 then
+		if maxC == r then
+			h = (g - b) / d + (g < b and 6 or 0)
+		elseif maxC == g then
+			h = (b - r) / d + 2
+		else
+			h = (r - g) / d + 4
+		end
+		h = h / 6
+	end
+	return math.floor(h * 360 + 0.5), s, v
+end
+
+local function hsvToRgb(h: number, s: number, v: number): (number, number, number)
+	h = (h % 360) / 360
+	local r, g, b
+	local i = math.floor(h * 6)
+	local f = h * 6 - i
+	local p = v * (1 - s)
+	local q = v * (1 - f * s)
+	local t = v * (1 - (1 - f) * s)
+	i = i % 6
+	if i == 0 then r, g, b = v, t, p
+	elseif i == 1 then r, g, b = q, v, p
+	elseif i == 2 then r, g, b = p, v, t
+	elseif i == 3 then r, g, b = p, q, v
+	elseif i == 4 then r, g, b = t, p, v
+	else r, g, b = v, p, q end
+	return math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5)
+end
+
+local TypeChecks = {
+	ButtonConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Text == nil or type(cfg.Text) == "string")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+			and (cfg.Tooltip == nil or type(cfg.Tooltip) == "string")
+			and (cfg.TooltipDelay == nil or type(cfg.TooltipDelay) == "number")
+			and (cfg.Debounce == nil or type(cfg.Debounce) == "number")
+	end,
+	ToggleConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Default == nil or type(cfg.Default) == "boolean")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+			and (cfg.Flag == nil or type(cfg.Flag) == "string")
+	end,
+	SliderConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Min == nil or type(cfg.Min) == "number")
+			and (cfg.Max == nil or type(cfg.Max) == "number")
+			and (cfg.Default == nil or type(cfg.Default) == "number")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+	end,
+	DropdownConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Options == nil or type(cfg.Options) == "table")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+	end,
+	TextboxConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Placeholder == nil or type(cfg.Placeholder) == "string")
+			and (cfg.Default == nil or type(cfg.Default) == "string")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+	end,
+	KeybindConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Default == nil or typeof(cfg.Default) == "EnumItem")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+	end,
+	ColorPickerConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Default == nil or typeof(cfg.Default) == "Color3")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+	end,
+	VirtualDropdownConfig = function(cfg)
+		return type(cfg) == "table"
+			and (cfg.Name == nil or type(cfg.Name) == "string")
+			and (cfg.Options == nil or type(cfg.Options) == "table")
+			and (cfg.Callback == nil or type(cfg.Callback) == "function")
+	end,
+}
+
+local function SafeCreateElement(elementType, config)
+	local checker = TypeChecks[elementType]
+	if checker and not checker(config) then
+		warn(string.format("[DcusHub] Invalid %s config", elementType))
+		return nil
+	end
+	return true
+end
+
+Library.Docs = {
+	Button = {
+		description = "Creates a clickable button",
+		params = {
+			Name = { type = "string", required = false, default = "Button" },
+			Text = { type = "string", required = false },
+			Callback = { type = "function", required = false },
+			Tooltip = { type = "string", required = false },
+			TooltipDelay = { type = "number", required = false, default = 0.3 },
+			Debounce = { type = "number", required = false },
+		},
+		returns = "Button object with SetText, SetEnabled, SetVisible, Destroy methods",
+		example = [[tab:Button({ Name = "Click Me", Callback = function() print("Clicked!") end })]],
+	},
+	Toggle = {
+		description = "Creates a toggle switch",
+		params = {
+			Name = { type = "string", required = false, default = "Toggle" },
+			Default = { type = "boolean", required = false, default = false },
+			Callback = { type = "function", required = false },
+			Flag = { type = "string", required = false },
+			Icon = { type = "string", required = false },
+		},
+		returns = "Toggle object with SetValue, GetValue, SetEnabled, SetVisible, Destroy methods",
+		example = [[tab:Toggle({ Name = "Enabled", Default = true, Flag = "MyToggle", Callback = function(v) print(v) end })]],
+	},
+	Slider = {
+		description = "Creates a numeric slider",
+		params = {
+			Name = { type = "string", required = false, default = "Slider" },
+			Min = { type = "number", required = false, default = 0 },
+			Max = { type = "number", required = false, default = 100 },
+			Default = { type = "number", required = false },
+			Increment = { type = "number", required = false, default = 1 },
+			Callback = { type = "function", required = false },
+			Flag = { type = "string", required = false },
+			Unit = { type = "string", required = false },
+			DirectInput = { type = "boolean", required = false, default = true },
+		},
+		returns = "Slider object with SetValue, GetValue, SetEnabled, SetVisible, Destroy methods",
+		example = [[tab:Slider({ Name = "Speed", Min = 0, Max = 100, Default = 50, Flag = "Speed" })]],
+	},
+	Dropdown = {
+		description = "Creates a dropdown selection",
+		params = {
+			Name = { type = "string", required = false, default = "Dropdown" },
+			Options = { type = "table", required = false },
+			MultiSelect = { type = "boolean", required = false, default = false },
+			Default = { type = "any", required = false },
+			Callback = { type = "function", required = false },
+			Flag = { type = "string", required = false },
+			Searchable = { type = "boolean", required = false, default = false },
+		},
+		returns = "Dropdown object with SetValue, GetValue, Refresh, ForceClose, SetEnabled methods",
+		example = [[tab:Dropdown({ Name = "Mode", Options = {"A","B","C"}, Default = "A" })]],
+	},
+	VirtualDropdown = {
+		description = "Creates a virtualized dropdown for large lists",
+		params = {
+			Name = { type = "string", required = false },
+			Options = { type = "table", required = false },
+			VisibleCount = { type = "number", required = false, default = 10 },
+			Callback = { type = "function", required = false },
+			Flag = { type = "string", required = false },
+		},
+		returns = "VirtualDropdown object with SetValue, GetValue, Refresh, SetEnabled methods",
+		example = [[tab:VirtualDropdown({ Name = "Items", Options = largeList, VisibleCount = 12 })]],
+	},
+	Textbox = {
+		description = "Creates a text input",
+		params = {
+			Name = { type = "string", required = false, default = "Textbox" },
+			Placeholder = { type = "string", required = false },
+			Default = { type = "string", required = false },
+			Callback = { type = "function", required = false },
+			Flag = { type = "string", required = false },
+			NumbersOnly = { type = "boolean", required = false },
+			Sanitize = { type = "boolean", required = false },
+		},
+		returns = "Textbox object with SetText, GetText, SetPlaceholder, Focus, SetEnabled methods",
+		example = [[tab:Textbox({ Name = "Input", Placeholder = "Type here..." })]],
+	},
+	Keybind = {
+		description = "Creates a keybind selector",
+		params = {
+			Name = { type = "string", required = false, default = "Keybind" },
+			Default = { type = "EnumItem", required = false },
+			Callback = { type = "function", required = false },
+			OnChange = { type = "function", required = false },
+			Flag = { type = "string", required = false },
+			AllowModifiers = { type = "boolean", required = false },
+		},
+		returns = "Keybind object with SetKey, GetKey, SetEnabled, GetModifiers methods",
+		example = [[tab:Keybind({ Name = "Activate", Default = Enum.KeyCode.F })]],
+	},
+	ColorPicker = {
+		description = "Creates a color picker",
+		params = {
+			Name = { type = "string", required = false },
+			Default = { type = "Color3", required = false },
+			Callback = { type = "function", required = false },
+			Flag = { type = "string", required = false },
+			Presets = { type = "table", required = false },
+		},
+		returns = "ColorPicker object with SetValue, GetValue, SetEnabled methods",
+		example = [[tab:ColorPicker({ Name = "Color", Default = Color3.new(1,0,0) })]],
+	},
+}
+
+function Library:GetDocs(elementType: string)
+	return Library.Docs[elementType]
+end
+
+local function SerializeValue(value: any): any
+	local t = typeof(value)
+	if t == "Color3" then
+		return { _type = "Color3", r = value.R, g = value.G, b = value.B }
+	elseif t == "EnumItem" then
+		return { _type = "EnumItem", enum = tostring(value.EnumType), name = value.Name }
+	elseif t == "table" then
+		local result = {}
+		for k, v in pairs(value) do result[k] = SerializeValue(v) end
+		return result
+	else
+		return value
+	end
+end
+
+local function DeserializeValue(value: any): any
+	if type(value) == "table" then
+		if value._type == "Color3" then
+			return Color3.new(value.r or 0, value.g or 0, value.b or 0)
+		elseif value._type == "EnumItem" then
+			local s, r = pcall(function() return Enum[value.enum][value.name] end)
+			return s and r or nil
+		else
+			local result = {}
+			for k, v in pairs(value) do result[k] = DeserializeValue(v) end
+			return result
+		end
+	end
+	return value
+end
+
+local ENCRYPTION_KEY = 0xAB
+local MAX_CONFIG_SIZE = 10240
+
+local function XorEncrypt(data: string): string
+	local bytes = {}
+	for i = 1, #data do
+		table.insert(bytes, xorByte(string.byte(data, i), ENCRYPTION_KEY))
+	end
+	return HttpService:UrlEncode(table.concat(bytes))
+end
+
+local function XorDecrypt(data: string): string
+	local decoded = HttpService:UrlDecode(data)
+	local bytes = {}
+	for i = 1, #decoded do
+		table.insert(bytes, xorByte(string.byte(decoded, i), ENCRYPTION_KEY))
+	end
+	return table.concat(bytes)
+end
+
+local function AnimateElementIn(frame: Instance)
+	if not frame or not frame.Parent then return end
+	local originalTransparency = frame.BackgroundTransparency
+	frame.BackgroundTransparency = 1
+	frame.Size = UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, 0)
+	local targetSize = frame:GetAttribute("_targetHeight") or 42
+	Tween(frame, {
+		BackgroundTransparency = originalTransparency,
+		Size = UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, targetSize)
+	}, 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+end
+
+local function ApplyCustomScrollbar(scrollFrame: Instance)
+	if not scrollFrame or not scrollFrame:IsA("ScrollingFrame") then return end
+	scrollFrame.ScrollBarThickness = Library.AccessibilityMode and 8 or 4
+	scrollFrame.ScrollBarImageColor3 = Theme.Primary
+	scrollFrame.ScrollBarImageTransparency = 0.3
+	RegisterTheme(scrollFrame, "ScrollBarImageColor3", "Primary", 0.35)
+end
+
+local function ToggleWindowVisibility(self: any)
+	self.Open = not self.Open
+	if self.Open then
+		self.Main.Visible = true
+		Tween(self.Main, { Size = self.TargetSize }, 0.4, Enum.EasingStyle.Back)
+		if self.MobileButton then
+			Tween(self.MobileButton, { Size = UDim2.fromOffset(0, 0), ImageTransparency = 1 }, AnimSpeed.Slow, nil, nil, function()
+				if self.MobileButton then self.MobileButton.Visible = false end
+			end)
+		end
+	else
+		Tween(self.Main, { Size = UDim2.fromOffset(0, 0) }, AnimSpeed.VerySlow, nil, nil, function()
+			if self.Main then self.Main.Visible = false end
+		end)
+		if self.MobileButton then
+			self.MobileButton.Visible = true
+			self.MobileButton.Size = UDim2.fromOffset(0, 0)
+			self.MobileButton.ImageTransparency = 1
+			Tween(self.MobileButton, { Size = UDim2.fromOffset(52, 52), ImageTransparency = 0 }, 0.35, Enum.EasingStyle.Back)
+		end
+	end
+end
+
+local function MakeDraggable(frame: Instance, handle: Instance, lerpStrength: number?, clampToScreen: boolean?, enableInertia: boolean?)
+	lerpStrength = lerpStrength or 0.28
+	clampToScreen = clampToScreen ~= false
+	enableInertia = enableInertia ~= false
+	local dragging = false
+	local dragStart = nil
+	local startPos = nil
+	local targetPos = nil
+	local renderConn = nil
+	local inertiaVelocity = Vector2.new(0, 0)
+	local lastInputPos = nil
+	local lastInputTime = 0
+	local dragPool = ConnectionPool.new()
+
+	local function stopRender()
+		if renderConn then renderConn:Disconnect(); renderConn = nil end
+	end
+
+	local function clampPosition(posX, posY)
+		if clampToScreen then
+			local camera = workspace.CurrentCamera
+			if camera then
+				local screenSize = camera.ViewportSize
+				local frameSize = frame.AbsoluteSize
+				local halfW = frameSize.X * frame.AnchorPoint.X
+				local halfH = frameSize.Y * frame.AnchorPoint.Y
+				posX = math.clamp(posX, -halfW + 10, screenSize.X - frameSize.X + halfW - 10)
+				posY = math.clamp(posY, -halfH + 10, screenSize.Y - frameSize.Y + halfH - 10)
+			end
+		end
+		return posX, posY
+	end
+
+	local function startRender()
+		if renderConn then return end
+		renderConn = RunService.RenderStepped:Connect(function(dt)
+			if not frame or not frame.Parent then stopRender(); return end
+			if dragging and targetPos then
+				local alpha = 1 - math.pow(1 - lerpStrength, math.clamp(dt * 60, 0, 3))
+				frame.Position = UDim2Lerp(frame.Position, targetPos, alpha)
+			elseif not dragging and enableInertia and inertiaVelocity.Magnitude > 0.5 then
+				local curX = frame.Position.X.Offset
+				local curY = frame.Position.Y.Offset
+				local newX = curX + inertiaVelocity.X * dt * 60
+				local newY = curY + inertiaVelocity.Y * dt * 60
+				newX, newY = clampPosition(newX, newY)
+				frame.Position = UDim2.new(frame.Position.X.Scale, newX, frame.Position.Y.Scale, newY)
+				inertiaVelocity = inertiaVelocity * math.max(0, 1 - 5 * dt)
+				if inertiaVelocity.Magnitude < 0.5 then
+					inertiaVelocity = Vector2.new(0, 0)
+					stopRender()
+				end
+			elseif not dragging then
+				stopRender()
+			end
+		end)
+	end
+
+	dragPool:Add(handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+			targetPos = frame.Position
+			inertiaVelocity = Vector2.new(0, 0)
+			lastInputPos = input.Position
+			lastInputTime = os.clock()
+			startRender()
+		end
+	end))
+
+	dragPool:Add(UIS.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			if startPos and dragStart then
+				local now = os.clock()
+				if enableInertia and lastInputPos then
+					local dtInput = now - lastInputTime
+					if dtInput > 0 then
+						local dx = input.Position.X - lastInputPos.X
+						local dy = input.Position.Y - lastInputPos.Y
+						inertiaVelocity = Vector2.new(dx / (dtInput * 60), dy / (dtInput * 60))
+					end
+				end
+				lastInputPos = input.Position
+				lastInputTime = now
+				local delta = input.Position - dragStart
+				local newX = startPos.X.Offset + delta.X
+				local newY = startPos.Y.Offset + delta.Y
+				newX, newY = clampPosition(newX, newY)
+				targetPos = UDim2.new(startPos.X.Scale, newX, startPos.Y.Scale, newY)
+			end
+		end
+	end))
+
+	dragPool:Add(UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+			dragStart = nil
+			startPos = nil
+			if enableInertia and inertiaVelocity.Magnitude > 0.5 then
+				startRender()
+			end
+		end
+	end))
+
+	return {
+		Disconnect = function()
+			stopRender()
+			dragPool:DisconnectAll()
+		end,
+	}
+end
+
+function Library:New(config: LibraryConfig)
+	local self = setmetatable({}, Library)
+
+	self.Open = true
+	self._connectionPool = ConnectionPool.new()
+	self.Events = EventEmitter.new()
+	self.Dropdowns = {}
+	self.Flags = {}
+	self.FlagGetters = {}
+	self.FlagSetters = {}
+	self.FlagDefaults = {}
+	self.FlagResetters = {}
+	self.ConfigFolder = config.ConfigFolder or config.Title or "DcusConfigs"
+	self.AllTabs = {}
+	self.AllElements = {}
+	self.CurrentTab = nil
+	self.SidebarCollapsed = false
+	self.IsCompact = false
+	self.ConfigHistory = {}
+	self.ConfigHistoryIndex = 0
+	self.SyncWebhook = nil
+	self.AutoSaveEnabled = false
+	self.AutoSaveInterval = 60
+	self.AutoSaveConn = nil
+	self.CurrentProfile = "default"
+	self.NotifQueue = {}
+	self.ActiveContextMenu = nil
+	self.TourActive = false
+
+	function self:AddConnection(conn: any)
+		self._connectionPool:Add(conn)
+	end
+
+	function self:CleanupDestroyedElements()
+		CleanupThemeRegistry()
+	end
+
+	local guiParent = GetGuiParent()
+
+	self.Gui = Create("ScreenGui", {
+		Name = "DcusHub_v3.0 UI",
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Parent = guiParent
+	})
+
+	self.ShadowBacking = Create("Frame", {
+		Name = "ShadowBacking",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(600, 400),
+		BackgroundTransparency = 1,
+		ZIndex = 9,
+		Parent = self.Gui
+	})
+	Shadow(self.ShadowBacking, 0.4)
+
+	local mobileScale = IsMobile and Library.MobileScale or 1
+	local windowWidth = math.floor((IsMobile and 420 or 600) * mobileScale)
+	local windowHeight = math.floor((IsMobile and 520 or 400) * mobileScale)
+	local sidebarWidth = math.floor((IsMobile and 140 or 170) * mobileScale)
+	self._sidebarWidth = sidebarWidth
+
+	self.Main = Create("Frame", {
+		Name = "MainFrame",
+		Size = UDim2.fromOffset(windowWidth, windowHeight),
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = Theme.Background,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 10,
+		Parent = self.Gui
+	})
+	RegisterTheme(self.Main, "BackgroundColor3", "Background", 0.35)
+	Corner(self.Main, 12)
+	Stroke(self.Main, "Border", 1, 0.3)
+
+	local acrylicOverlay = Create("Frame", {
+		Name = "AcrylicOverlay",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Theme.BackgroundSecondary,
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		ZIndex = 9,
+		Parent = self.Main
+	})
+	RegisterTheme(acrylicOverlay, "BackgroundColor3", "BackgroundSecondary", 0.35)
+	Corner(acrylicOverlay, 12)
+
+	local function acrylicGradColors()
+		if CurrentThemeMode == "light" then
+			return { Color3.fromRGB(240, 240, 240), Color3.fromRGB(250, 250, 250), Color3.fromRGB(240, 240, 240) }
+		end
+		return { Color3.fromRGB(12, 12, 12), Color3.fromRGB(20, 20, 20), Color3.fromRGB(12, 12, 12) }
+	end
+	Gradient(acrylicOverlay, acrylicGradColors(), 135)
+
+	self.TargetSize = UDim2.fromOffset(windowWidth, windowHeight)
+
+	local lastSyncTick = 0
+	self:AddConnection(RunService.Heartbeat:Connect(function()
+		if not self.ShadowBacking or not self.ShadowBacking.Parent or not self.Main or not self.Main.Parent then return end
+		local now = os.clock()
+		if now - lastSyncTick < 1 / 60 then return end
+		lastSyncTick = now
+		self.ShadowBacking.Position = self.Main.Position
+		self.ShadowBacking.Size = self.Main.Size
+		self.ShadowBacking.Visible = self.Main.Visible
+	end))
+
+	self.Top = Create("Frame", {
+		Name = "Header",
+		Size = UDim2.new(1, 0, 0, 52),
+		BackgroundColor3 = Theme.BackgroundSecondary,
+		BorderSizePixel = 0,
+		ZIndex = 15,
+		Parent = self.Main
+	})
+	RegisterTheme(self.Top, "BackgroundColor3", "BackgroundSecondary", 0.35)
+
+	Create("Frame", {
+		Size = UDim2.new(1, 0, 0, 12),
+		Position = UDim2.new(0, 0, 1, -12),
+		BackgroundColor3 = Theme.BackgroundSecondary,
+		BorderSizePixel = 0,
+		ZIndex = 15,
+		Parent = self.Top
+	})
+
+	local accentLine = Create("Frame", {
+		Name = "AccentLine",
+		Size = UDim2.new(1, 0, 0, 2),
+		Position = UDim2.new(0, 0, 1, -2),
+		BackgroundColor3 = Theme.Primary,
+		BorderSizePixel = 0,
+		ZIndex = 16,
+		Parent = self.Top
+	})
+	RegisterTheme(accentLine, "BackgroundColor3", "Primary", 0.35)
+	Gradient(accentLine, { "PrimaryDark", "Primary", "PrimaryDark" }, 0)
+
+	local noiseHolder = Create("Frame", {
+		Name = "NoiseHolder",
+		Size = UDim2.new(1, 10, 0, 14),
+		Position = UDim2.new(0, -5, 0.5, -7),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = 17,
+		Parent = accentLine
+	})
+
+	local noise = Create("ImageLabel", {
+		Name = "Noise",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(1, 80, 1, 80),
+		BackgroundTransparency = 1,
+		Image = "rbxasset://textures/ui/Noise.png",
+		ImageTransparency = 0.82,
+		ImageColor3 = Theme.PrimaryGlow,
+		ScaleType = Enum.ScaleType.Tile,
+		TileSize = UDim2.fromOffset(64, 64),
+		ZIndex = 18,
+		Parent = noiseHolder
+	})
+	RegisterTheme(noise, "ImageColor3", "PrimaryGlow", 0.35)
+
+	local lastNoiseAnim = 0
+	self:AddConnection(RunService.Heartbeat:Connect(function()
+		if not noise or not noise.Parent then return end
+		local now = os.clock()
+		if now - lastNoiseAnim >= 0.35 then
+			local ox = math.random(-10, 10)
+			local oy = math.random(-6, 6)
+			Tween(noise, { Position = UDim2.new(0.5, ox, 0.5, oy) }, 0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			lastNoiseAnim = now
+		end
+	end))
+
+	local iconHolder = Create("Frame", {
+		Name = "TitleIconHolder",
+		Size = UDim2.fromOffset(28, 28),
+		Position = UDim2.fromOffset(14, 12),
+		BackgroundTransparency = 1,
+		ZIndex = 16,
+		Parent = self.Top
+	})
+
+	local iconImage = Create("ImageLabel", {
+		Name = "TitleIconImage",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Image = "rbxassetid://121915278166341",
+		ImageColor3 = Theme.Primary,
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = 17,
+		Parent = iconHolder
+	})
+	RegisterTheme(iconImage, "ImageColor3", "Primary", 0.35)
+
+	Create("ImageLabel", {
+		Name = "IconGlow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(2.5, 2.5),
+		BackgroundTransparency = 1,
+		Image = "rbxassetid://5028857084",
+		ImageColor3 = Theme.Primary,
+		ImageTransparency = 0.8,
+		ZIndex = 15,
+		Parent = iconHolder
+	})
+
+	Create("TextLabel", {
+		Text = config.Title or "Dcus Hub",
+		Font = DefaultFontBold,
+		TextSize = (IsMobile and 16 or 18) + AccessibilityFontSize,
+		TextColor3 = Theme.Primary,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(48, 10),
+		Size = UDim2.new(0, 300, 0, 20),
+		ZIndex = 16,
+		Parent = self.Top
+	})
+
+	Create("TextLabel", {
+		Text = config.Footer or "Premium Interface • v3.0",
+		Font = DefaultFont,
+		TextSize = 11 + AccessibilityFontSize,
+		TextColor3 = Theme.TextMuted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(0, 300, 0, 14),
+		Position = UDim2.fromOffset(48, 30),
+		ZIndex = 16,
+		Parent = self.Top
+	})
+
+	local IsMinimized = false
+
+	local controlsHolder = Create("Frame", {
+		Name = "Controls",
+		BackgroundTransparency = 1,
+		Position = UDim2.new(1, -120, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(110, 34),
+		ZIndex = 16,
+		Parent = self.Top
+	})
+
+	local function makeControlBtn(text, offsetX, callback, hoverColor)
+		local btn = Create("TextButton", {
+			Text = text,
+			Font = DefaultFontBold,
+			TextSize = 16,
+			TextColor3 = Theme.TextSecondary,
+			BackgroundColor3 = Theme.Surface,
+			Size = UDim2.fromOffset(30, 30),
+			Position = UDim2.new(0, offsetX, 0.5, 0),
+			AnchorPoint = Vector2.new(0, 0.5),
+			AutoButtonColor = false,
+			ZIndex = 17,
+			Parent = controlsHolder
+		})
+		Corner(btn, 8)
+		RegisterTheme(btn, "BackgroundColor3", "Surface", 0.35)
+		RegisterTheme(btn, "TextColor3", "TextSecondary", 0.35)
+		btn.MouseEnter:Connect(function()
+			Tween(btn, { BackgroundColor3 = hoverColor, TextColor3 = Theme.Background }, AnimSpeed.Fast)
+			PlaySound("Hover")
+		end)
+		btn.MouseLeave:Connect(function()
+			Tween(btn, { BackgroundColor3 = Theme.Surface, TextColor3 = Theme.TextSecondary }, AnimSpeed.Fast)
+		end)
+		btn.MouseButton1Click:Connect(function()
+			Ripple(btn, btn.AbsoluteSize.X / 2, btn.AbsoluteSize.Y / 2)
+			PlaySound("Click")
+			callback()
+		end)
+		return btn
+	end
+
+	makeControlBtn("-", 0, function()
+		IsMinimized = not IsMinimized
+		if IsMinimized then
+			Tween(self.Main, { Size = UDim2.new(0, self.TargetSize.X.Offset, 0, 52) }, AnimSpeed.Slow, Enum.EasingStyle.Back)
+		else
+			Tween(self.Main, { Size = self.TargetSize }, AnimSpeed.Slow, Enum.EasingStyle.Back)
+		end
+	end, Theme.Primary)
+
+	makeControlBtn("o", 38, function()
+		ToggleWindowVisibility(self)
+	end, Theme.Warning)
+
+	makeControlBtn("x", 76, function()
+		self:Destroy()
+	end, Theme.Error)
+
+	local dragHandle = MakeDraggable(self.Main, self.Top, 0.24, true, true)
+	self:AddConnection({ Disconnect = function() dragHandle:Disconnect() end })
+
+	self.Container = Create("Frame", {
+		Name = "Container",
+		Size = UDim2.new(1, 0, 1, -52),
+		Position = UDim2.fromOffset(0, 52),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = 11,
+		Parent = self.Main
+	})
+
+	self.Sidebar = Create("Frame", {
+		Name = "Sidebar",
+		Size = UDim2.new(0, sidebarWidth, 1, 0),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = Theme.BackgroundSecondary,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 12,
+		Parent = self.Container
+	})
+	RegisterTheme(self.Sidebar, "BackgroundColor3", "BackgroundSecondary", 0.35)
+
+	Create("Frame", {
+		Name = "Divider",
+		Size = UDim2.new(0, 1, 1, -20),
+		Position = UDim2.new(1, 0, 0, 10),
+		BackgroundColor3 = Theme.Border,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+		Parent = self.Sidebar
+	})
+
+	local sidebarCollapseBtn = Create("TextButton", {
+		Text = "<",
+		Font = DefaultFontBold,
+		TextSize = 14,
+		TextColor3 = Theme.TextMuted,
+		BackgroundColor3 = Theme.Surface,
+		Size = UDim2.fromOffset(20, 20),
+		Position = UDim2.new(1, -24, 0, 4),
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		ZIndex = 14,
+		Parent = self.Sidebar
+	})
+	RegisterTheme(sidebarCollapseBtn, "BackgroundColor3", "Surface", 0.35)
+	RegisterTheme(sidebarCollapseBtn, "TextColor3", "TextMuted", 0.35)
+	Corner(sidebarCollapseBtn, 6)
+
+	self.SearchBox = Create("TextBox", {
+		Text = "",
+		PlaceholderText = Library:T("filter_tabs"),
+		PlaceholderColor3 = Theme.TextMuted,
+		Font = DefaultFont,
+		TextSize = 11 + AccessibilityFontSize,
+		TextColor3 = Theme.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		BackgroundColor3 = Theme.Surface,
+		Size = UDim2.new(1, -12, 0, 24),
+		Position = UDim2.fromOffset(6, 28),
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		ZIndex = 14,
+		Parent = self.Sidebar
+	})
+	RegisterTheme(self.SearchBox, "PlaceholderColor3", "TextMuted", 0.35)
+	RegisterTheme(self.SearchBox, "TextColor3", "Text", 0.35)
+	RegisterTheme(self.SearchBox, "BackgroundColor3", "Surface", 0.35)
+	Corner(self.SearchBox, 6)
+	Padding(self.SearchBox, 0, 0, 6, 6)
+
+	self:AddConnection(self.SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		local query = self.SearchBox.Text:lower()
+		for _, tabObj in ipairs(self.AllTabs) do
+			if tabObj.TabButton and tabObj.TabLabel then
+				tabObj.TabButton.Visible = query == "" or tabObj.TabLabel.Text:lower():find(query, 1, true) ~= nil
+			end
+		end
+	end))
+
+	self.SidebarScroll = Create("ScrollingFrame", {
+		Name = "SidebarScroll",
+		Size = UDim2.new(1, -12, 1, -110),
+		Position = UDim2.fromOffset(6, 56),
+		BackgroundTransparency = 1,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = Theme.Primary,
+		ScrollBarImageTransparency = 0.5,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ZIndex = 13,
+		Parent = self.Sidebar
+	})
+	ApplyCustomScrollbar(self.SidebarScroll)
+	List(self.SidebarScroll, 4)
+
+	function self:ToggleSidebar()
+		self.SidebarCollapsed = not self.SidebarCollapsed
+		if self.SidebarCollapsed then
+			sidebarCollapseBtn.Text = ">"
+			Tween(self.Sidebar, { Size = UDim2.new(0, 0, 1, 0) }, AnimSpeed.Slow)
+			Tween(self.Pages, {
+				Size = UDim2.new(1, 0, 1, 0),
+				Position = UDim2.fromOffset(0, 0)
+			}, AnimSpeed.Slow)
+		else
+			sidebarCollapseBtn.Text = "<"
+			Tween(self.Sidebar, { Size = UDim2.new(0, self._sidebarWidth, 1, 0) }, AnimSpeed.Slow)
+			Tween(self.Pages, {
+				Size = UDim2.new(1, -(self._sidebarWidth + 1), 1, 0),
+				Position = UDim2.fromOffset(self._sidebarWidth + 1, 0)
+			}, AnimSpeed.Slow)
+		end
+	end
+
+	sidebarCollapseBtn.MouseButton1Click:Connect(function()
+		self:ToggleSidebar()
+	end)
+
+	local userFrame = Create("Frame", {
+		Name = "UserInfo",
+		Size = UDim2.new(1, -12, 0, 48),
+		Position = UDim2.new(0, 6, 1, -54),
+		BackgroundColor3 = Theme.Surface,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+		Parent = self.Sidebar
+	})
+	RegisterTheme(userFrame, "BackgroundColor3", "Surface", 0.35)
+	Corner(userFrame, 10)
+
+	local avatar = Create("ImageLabel", {
+		Size = UDim2.fromOffset(34, 34),
+		Position = UDim2.new(0, 7, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+		BackgroundColor3 = Theme.BackgroundTertiary,
+		BorderSizePixel = 0,
+		ZIndex = 14,
+		Parent = userFrame
+	})
+	RegisterTheme(avatar, "BackgroundColor3", "BackgroundTertiary", 0.35)
+	Corner(avatar, 999)
+
+	task.spawn(function()
+		local ok, url = pcall(function()
+			return Players:GetUserThumbnailAsync(Player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+		end)
+		if ok and url then avatar.Image = url end
+	end)
+
+	Create("TextLabel", {
+		Text = Player.Name,
+		Font = DefaultFontSemibold,
+		TextSize = 12 + AccessibilityFontSize,
+		TextColor3 = Theme.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(48, 8),
+		Size = UDim2.new(1, -56, 0, 14),
+		ZIndex = 14,
+		Parent = userFrame
+	})
+
+	Create("TextLabel", {
+		Text = Library:T("premium_user"),
+		Font = DefaultFont,
+		TextSize = 10 + AccessibilityFontSize,
+		TextColor3 = Theme.Primary,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(48, 24),
+		Size = UDim2.new(1, -56, 0, 12),
+		ZIndex = 14,
+		Parent = userFrame
+	})
+
+	self.Pages = Create("Frame", {
+		Name = "ContentHolder",
+		Size = UDim2.new(1, -(sidebarWidth + 1), 1, 0),
+		Position = UDim2.fromOffset(sidebarWidth + 1, 0),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = 11,
+		Parent = self.Container
+	})
+
+	self.MobileButton = Create("ImageButton", {
+		Name = "MobileToggle",
+		Size = UDim2.fromOffset(52, 52),
+		Position = UDim2.new(0, 16, 1, -70),
+		BackgroundColor3 = Theme.BackgroundSecondary,
+		AutoButtonColor = false,
+		Image = "rbxassetid://121915278166341",
+		ImageColor3 = Theme.Primary,
+		ScaleType = Enum.ScaleType.Fit,
+		Visible = false,
+		ZIndex = 250,
+		Parent = self.Gui
+	})
+	RegisterTheme(self.MobileButton, "BackgroundColor3", "BackgroundSecondary", 0.35)
+	RegisterTheme(self.MobileButton, "ImageColor3", "Primary", 0.35)
+	Corner(self.MobileButton, 14)
+	Stroke(self.MobileButton, "Primary", 2, 0)
+	Shadow(self.MobileButton, 0.3)
+
+	local mobileGlow = Create("ImageLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1.5, 1.5),
+		BackgroundTransparency = 1,
+		Image = "rbxassetid://5028857084",
+		ImageColor3 = Theme.Primary,
+		ImageTransparency = 0.75,
+		ZIndex = 249,
+		Parent = self.MobileButton
+	})
+	RegisterTheme(mobileGlow, "ImageColor3", "Primary", 0.35)
+
+	local function startMobileGlowLoop()
+		if not mobileGlow or not mobileGlow.Parent then return end
+		if not self.MobileButton or not self.MobileButton.Visible then return end
+		Tween(mobileGlow, { ImageTransparency = 0.45, Size = UDim2.fromScale(1.8, 1.8) }, 1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, function()
+			if not mobileGlow or not mobileGlow.Parent then return end
+			if not self.MobileButton or not self.MobileButton.Visible then return end
+			Tween(mobileGlow, { ImageTransparency = 0.8, Size = UDim2.fromScale(1.3, 1.3) }, 1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, function()
+				if self.MobileButton and self.MobileButton.Visible then
+					startMobileGlowLoop()
+				end
+			end)
+		end)
+	end
+
+	self:AddConnection(self.MobileButton:GetPropertyChangedSignal("Visible"):Connect(function()
+		if self.MobileButton.Visible then
+			startMobileGlowLoop()
+		end
+	end))
+
+	self.MobileButton.MouseEnter:Connect(function()
+		Tween(self.MobileButton, { Size = UDim2.fromOffset(58, 58) }, AnimSpeed.Fast, Enum.EasingStyle.Back)
+	end)
+	self.MobileButton.MouseLeave:Connect(function()
+		Tween(self.MobileButton, { Size = UDim2.fromOffset(52, 52) }, AnimSpeed.Fast)
+	end)
+	self.MobileButton.MouseButton1Click:Connect(function()
+		Ripple(self.MobileButton, self.MobileButton.AbsoluteSize.X / 2, self.MobileButton.AbsoluteSize.Y / 2)
+		self.Open = false
+		ToggleWindowVisibility(self)
+	end)
+
+	local mobileDrag = MakeDraggable(self.MobileButton, self.MobileButton, 0.22, true, true)
+	self:AddConnection({ Disconnect = function() mobileDrag:Disconnect() end })
+
+	self.NotifHolder = Create("Frame", {
+		Name = "Notifications",
+		Size = UDim2.new(0, 310, 1, -20),
+		Position = UDim2.new(1, -320, 0, 10),
+		BackgroundTransparency = 1,
+		ZIndex = 200,
+		Parent = self.Gui
+	})
+	Create("UIListLayout", {
+		Padding = UDim.new(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		VerticalAlignment = Enum.VerticalAlignment.Bottom,
+		Parent = self.NotifHolder
+	})
+
+	self.ToastHolder = Create("Frame", {
+		Name = "Toasts",
+		Size = UDim2.new(0, 250, 0, 40),
+		Position = UDim2.new(0.5, 0, 1, -60),
+		AnchorPoint = Vector2.new(0.5, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 210,
+		Parent = self.Gui
+	})
+	Create("UIListLayout", {
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Bottom,
+		Parent = self.ToastHolder
+	})
+
+	local ctrlHeld = false
+	local shiftHeld = false
+	local altHeld = false
+
+	self:AddConnection(UIS.InputBegan:Connect(function(input, gpe)
+		if gpe then return end
+		if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
+			ctrlHeld = true
+		elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+			shiftHeld = true
+		elseif input.KeyCode == Enum.KeyCode.LeftAlt or input.KeyCode == Enum.KeyCode.RightAlt then
+			altHeld = true
+		end
+	end))
+	self:AddConnection(UIS.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
+			ctrlHeld = false
+		elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+			shiftHeld = false
+		elseif input.KeyCode == Enum.KeyCode.LeftAlt or input.KeyCode == Enum.KeyCode.RightAlt then
+			altHeld = false
+		end
+	end))
+
+	self:AddConnection(UIS.InputBegan:Connect(function(input, gpe)
+		if gpe then return end
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			if input.KeyCode == Library.ToggleKey then
+				ToggleWindowVisibility(self)
+			end
+			if ctrlHeld and input.KeyCode == Enum.KeyCode.S then
+				if self.AutoSaveEnabled and self.CurrentProfile then
+					local ok = self:SaveConfig(self.CurrentProfile .. "_autosave")
+					if ok then
+						self:Toast({ Text = "Config saved (Ctrl+S)", Type = "success", Duration = 1.5 })
+					end
+				end
+			end
+			if ctrlHeld and input.KeyCode == Enum.KeyCode.Z then
+				if shiftHeld then
+					local ok = self:Redo()
+					if ok then self:Toast({ Text = Library:T("redo"), Type = "info", Duration = 1 }) end
+				else
+					local ok = self:Undo()
+					if ok then self:Toast({ Text = Library:T("undo"), Type = "info", Duration = 1 }) end
+				end
+			end
+			if ctrlHeld and input.KeyCode == Enum.KeyCode.Y then
+				local ok = self:Redo()
+				if ok then self:Toast({ Text = Library:T("redo"), Type = "info", Duration = 1 }) end
+			end
+		end
+	end))
+
+	self.Main.Size = UDim2.fromOffset(0, 0)
+	Tween(self.Main, { Size = self.TargetSize }, 0.45, Enum.EasingStyle.Back)
+
+	function self:Toast(toastConfig: ToastConfig)
+		toastConfig = toastConfig or {}
+		local text = toastConfig.Text or ""
+		local duration = toastConfig.Duration or 2
+		local tType = toastConfig.Type or "info"
+
+		local accentColor = Theme.Primary
+		if tType == "warning" then accentColor = Theme.Warning
+		elseif tType == "error" then accentColor = Theme.Error
+		elseif tType == "success" then accentColor = Theme.Success
+		elseif tType == "info" then accentColor = Theme.Info end
+
+		local toast = Create("Frame", {
+			Size = UDim2.new(1, 0, 0, 32),
+			BackgroundColor3 = Theme.BackgroundSecondary,
+			BackgroundTransparency = 0.1,
+			BorderSizePixel = 0,
+			ZIndex = 211,
+			Parent = self.ToastHolder
+		})
+		Corner(toast, 8)
+		Stroke(toast, accentColor, 1, 0.3)
+
+		Create("TextLabel", {
+			Text = text,
+			Font = DefaultFontSemibold,
+			TextSize = 12 + AccessibilityFontSize,
+			TextColor3 = accentColor,
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 212,
+			Parent = toast
+		})
+
+		toast.BackgroundTransparency = 1
+		Tween(toast, { BackgroundTransparency = 0.1 }, 0.2)
+
+		task.delay(duration, function()
+			if toast and toast.Parent then
+				Tween(toast, { BackgroundTransparency = 1 }, 0.3, nil, nil, function()
+					if toast and toast.Parent then toast:Destroy() end
+				end)
+			end
+		end)
+	end
+
+	function self:Notify(notifConfig: NotificationConfig)
+		notifConfig = notifConfig or {}
+		local priority = notifConfig.Priority or 2
+		local nTitle = notifConfig.Title or Library:T("notification")
+		local desc = notifConfig.Description or notifConfig.Content or ""
+		local duration = notifConfig.Duration or notifConfig.Time or 3
+		local nType = notifConfig.Type or "info"
+		local actions = notifConfig.Actions
+
+		table.insert(self.NotifQueue, { config = notifConfig, priority = priority, time = os.clock() })
+		table.sort(self.NotifQueue, function(a, b)
+			if a.priority ~= b.priority then return a.priority < b.priority end
+			return a.time < b.time
+		end)
+
+		local entry = table.remove(self.NotifQueue, 1)
+		if not entry then return end
+
+		PlaySound("Notification")
+
+		local accentColor = Theme.Primary
+		if nType == "warning" then accentColor = Theme.Warning
+		elseif nType == "error" then accentColor = Theme.Error; PlaySound("Error")
+		elseif nType == "success" then accentColor = Theme.Success; PlaySound("Success")
+		elseif nType == "info" then accentColor = Theme.Info end
+
+		local notifHeight = actions and (#actions * 28 + 86) or 78
+
+		local nf = Create("Frame", {
+			Size = UDim2.new(1, 0, 0, notifHeight),
+			BackgroundColor3 = Theme.BackgroundSecondary,
+			BorderSizePixel = 0,
+			Position = UDim2.new(1, 50, 0, 0),
+			ClipsDescendants = true,
+			ZIndex = 201,
+			Parent = self.NotifHolder
+		})
+		RegisterTheme(nf, "BackgroundColor3", "BackgroundSecondary", 0.35)
+		Corner(nf, 10)
+		Stroke(nf, "Border", 1, 0.4)
+		Shadow(nf, 0.5)
+
+		local accentBar = Create("Frame", {
+			Size = UDim2.new(0, 4, 1, -10),
+			Position = UDim2.fromOffset(6, 5),
+			BackgroundColor3 = accentColor,
+			BorderSizePixel = 0,
+			ZIndex = 202,
+			Parent = nf
+		})
+		Corner(accentBar, 2)
+
+		Create("TextLabel", {
+			Text = nTitle,
+			Font = DefaultFontBold,
+			TextSize = 14 + AccessibilityFontSize,
+			TextColor3 = Theme.Text,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(20, 10),
+			Size = UDim2.new(1, -30, 0, 20),
+			ZIndex = 202,
+			Parent = nf
+		})
+
+		Create("TextLabel", {
+			Text = desc,
+			Font = DefaultFont,
+			TextSize = 12 + AccessibilityFontSize,
+			TextColor3 = Theme.TextSecondary,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextWrapped = true,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(20, 32),
+			Size = UDim2.new(1, -30, 0, 36),
+			ZIndex = 202,
+			Parent = nf
+		})
+
+		if actions then
+			local actionY = 70
+			for _, action in ipairs(actions) do
+				local ab = Create("TextButton", {
+					Text = action.Text or "Action",
+					Font = DefaultFontSemibold,
+					TextSize = 11 + AccessibilityFontSize,
+					TextColor3 = accentColor,
+					BackgroundColor3 = Theme.Surface,
+					Size = UDim2.new(1, -40, 0, 24),
+					Position = UDim2.fromOffset(20, actionY),
+					AutoButtonColor = false,
+					BorderSizePixel = 0,
+					ZIndex = 203,
+					Parent = nf
+				})
+				Corner(ab, 6)
+				ab.MouseButton1Click:Connect(function()
+					if action.Callback then action.Callback() end
+					if nf and nf.Parent then
+						Tween(nf, { Position = UDim2.new(1, 50, 0, 0), BackgroundTransparency = 1 }, AnimSpeed.Slow, nil, nil, function()
+							if nf and nf.Parent then nf:Destroy() end
+						end)
+					end
+				end)
+				actionY = actionY + 28
+			end
+		end
+
+		local pb = Create("Frame", {
+			Size = UDim2.new(1, 0, 0, 3),
+			Position = UDim2.new(0, 0, 1, -3),
+			BackgroundColor3 = accentColor,
+			BorderSizePixel = 0,
+			ZIndex = 203,
+			Parent = nf
+		})
+		Corner(pb, 2)
+
+		Tween(nf, { Position = UDim2.fromOffset(0, 0) }, 0.35, Enum.EasingStyle.Back)
+		Tween(pb, { Size = UDim2.new(0, 0, 0, 3) }, duration, Enum.EasingStyle.Linear)
+
+		task.delay(duration, function()
+			if not nf or not nf.Parent then return end
+			Tween(nf, { Position = UDim2.new(1, 50, 0, 0), BackgroundTransparency = 1 }, AnimSpeed.Slow, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, function()
+				if nf and nf.Parent then nf:Destroy() end
+			end)
+		end)
+	end
+
+	function self:Confirm(confirmConfig: ConfirmConfig)
+		confirmConfig = confirmConfig or {}
+		local cTitle = confirmConfig.Title or Library:T("confirm")
+		local cDesc = confirmConfig.Description or ""
+		local onConfirm = confirmConfig.OnConfirm or function() end
+		local onCancel = confirmConfig.OnCancel or function() end
+		local confirmText = confirmConfig.ConfirmText or Library:T("confirm")
+		local cancelText = confirmConfig.CancelText or Library:T("cancel")
+
+		local overlay = Create("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 0.5,
+			ZIndex = 400,
+			Parent = self.Gui
+		})
+
+		local dialog = Create("Frame", {
+			Size = UDim2.fromOffset(320, 180),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Theme.BackgroundSecondary,
+			BorderSizePixel = 0,
+			ZIndex = 401,
+			Parent = overlay
+		})
+		Corner(dialog, 14)
+		Stroke(dialog, "Border", 1, 0.3)
+		Shadow(dialog, 0.3)
+
+		Create("TextLabel", {
+			Text = cTitle,
+			Font = DefaultFontBold,
+			TextSize = 16 + AccessibilityFontSize,
+			TextColor3 = Theme.Text,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(20, 20),
+			Size = UDim2.new(1, -40, 0, 24),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 402,
+			Parent = dialog
+		})
+
+		Create("TextLabel", {
+			Text = cDesc,
+			Font = DefaultFont,
+			TextSize = 13 + AccessibilityFontSize,
+			TextColor3 = Theme.TextSecondary,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(20, 52),
+			Size = UDim2.new(1, -40, 0, 60),
+			ZIndex = 402,
+			Parent = dialog
+		})
+
+		local function closeDialog()
+			Tween(overlay, { BackgroundTransparency = 1 }, 0.2)
+			Tween(dialog, { Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 }, 0.25, Enum.EasingStyle.Back, Enum.EasingDirection.In, function()
+				if overlay and overlay.Parent then overlay:Destroy() end
+			end)
+		end
+
+		local confirmBtn = Create("TextButton", {
+			Text = confirmText,
+			Font = DefaultFontBold,
+			TextSize = 13 + AccessibilityFontSize,
+			TextColor3 = Theme.Background,
+			BackgroundColor3 = Theme.Primary,
+			Size = UDim2.new(0.5, -24, 0, 34),
+			Position = UDim2.fromOffset(16, 130),
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			ZIndex = 402,
+			Parent = dialog
+		})
+		Corner(confirmBtn, 8)
+		confirmBtn.MouseButton1Click:Connect(function()
+			PlaySound("Click")
+			closeDialog()
+			onConfirm()
+		end)
+
+		local cancelBtn = Create("TextButton", {
+			Text = cancelText,
+			Font = DefaultFontSemibold,
+			TextSize = 13 + AccessibilityFontSize,
+			TextColor3 = Theme.TextSecondary,
+			BackgroundColor3 = Theme.Surface,
+			Size = UDim2.new(0.5, -24, 0, 34),
+			Position = UDim2.new(0.5, 8, 0, 130),
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			ZIndex = 402,
+			Parent = dialog
+		})
+		Corner(cancelBtn, 8)
+		cancelBtn.MouseButton1Click:Connect(function()
+			PlaySound("Click")
+			closeDialog()
+			onCancel()
+		end)
+
+		dialog.Size = UDim2.fromOffset(0, 0)
+		overlay.BackgroundTransparency = 1
+		Tween(overlay, { BackgroundTransparency = 0.5 }, 0.2)
+		Tween(dialog, { Size = UDim2.fromOffset(320, 180) }, 0.3, Enum.EasingStyle.Back)
+	end
+
+	function self:ContextMenu(options: { ContextMenuOption }, posX: number?, posY: number?)
+		if self.ActiveContextMenu and self.ActiveContextMenu.Parent then
+			self.ActiveContextMenu:Destroy()
+			self.ActiveContextMenu = nil
+		end
+
+		local mousePos = UIS:GetMouseLocation()
+		local x = posX or mousePos.X
+		local y = posY or mousePos.Y
+
+		local menuHeight = 0
+		for _, opt in ipairs(options) do
+			menuHeight = menuHeight + (opt.Separator and 8 or 28)
+		end
+		menuHeight = menuHeight + 8
+
+		local menu = Create("Frame", {
+			Size = UDim2.fromOffset(180, menuHeight),
+			Position = UDim2.fromOffset(x, y),
+			BackgroundColor3 = Theme.BackgroundSecondary,
+			BorderSizePixel = 0,
+			ZIndex = 350,
+			Parent = self.Gui
+		})
+		Corner(menu, 8)
+		Stroke(menu, "Border", 1, 0.3)
+		Shadow(menu, 0.4)
+		Padding(menu, 4, 4, 4, 4)
+		List(menu, 2)
+
+		self.ActiveContextMenu = menu
+
+		for _, opt in ipairs(options) do
+			if opt.Separator then
+				Create("Frame", {
+					Size = UDim2.new(1, 0, 0, 1),
+					BackgroundColor3 = Theme.Border,
+					BackgroundTransparency = 0.5,
+					BorderSizePixel = 0,
+					ZIndex = 351,
+					Parent = menu
+				})
+			else
+				local item = Create("TextButton", {
+					Text = "  " .. (opt.Text or ""),
+					Font = DefaultFont,
+					TextSize = 12 + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundColor3 = Theme.Surface,
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 26),
+					AutoButtonColor = false,
+					BorderSizePixel = 0,
+					ZIndex = 351,
+					Parent = menu
+				})
+				Corner(item, 6)
+				item.MouseEnter:Connect(function()
+					Tween(item, { BackgroundTransparency = 0, BackgroundColor3 = Theme.SurfaceHover }, AnimSpeed.Fast)
+				end)
+				item.MouseLeave:Connect(function()
+					Tween(item, { BackgroundTransparency = 1 }, AnimSpeed.Fast)
+				end)
+				item.MouseButton1Click:Connect(function()
+					PlaySound("Click")
+					if menu and menu.Parent then menu:Destroy() end
+					self.ActiveContextMenu = nil
+					if opt.Callback then opt.Callback() end
+				end)
+
+				if opt.Icon and opt.Icon ~= "" then
+					Create("ImageLabel", {
+						Size = UDim2.fromOffset(14, 14),
+						Position = UDim2.new(1, -20, 0.5, 0),
+						AnchorPoint = Vector2.new(0, 0.5),
+						BackgroundTransparency = 1,
+						Image = opt.Icon,
+						ImageColor3 = Theme.TextMuted,
+						ZIndex = 352,
+						Parent = item
+					})
+				end
+			end
+		end
+
+		menu.Size = UDim2.fromOffset(180, 0)
+		Tween(menu, { Size = UDim2.fromOffset(180, menuHeight) }, 0.2, Enum.EasingStyle.Back)
+
+		local closeMenuConn
+		closeMenuConn = UIS.InputBegan:Connect(function(input, gpe)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				task.defer(function()
+					if not menu or not menu.Parent then
+						if closeMenuConn then closeMenuConn:Disconnect() end
+						return
+					end
+					local mp = UIS:GetMouseLocation()
+					local inMenu = mp.X >= menu.AbsolutePosition.X
+						and mp.X <= menu.AbsolutePosition.X + menu.AbsoluteSize.X
+						and mp.Y >= menu.AbsolutePosition.Y
+						and mp.Y <= menu.AbsolutePosition.Y + menu.AbsoluteSize.Y
+					if not inMenu then
+						Tween(menu, { Size = UDim2.fromOffset(180, 0), BackgroundTransparency = 1 }, 0.15, nil, nil, function()
+							if menu and menu.Parent then menu:Destroy() end
+							self.ActiveContextMenu = nil
+						end)
+						if closeMenuConn then closeMenuConn:Disconnect() end
+					end
+				end)
+			end
+		end)
+	end
+
+	function self:StartTour(steps: { TourStep })
+		if self.TourActive then return end
+		self.TourActive = true
+		local currentStep = 1
+
+		local tourOverlay = Create("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 0.6,
+			ZIndex = 450,
+			Parent = self.Gui
+		})
+
+		local tourBox = Create("Frame", {
+			Size = UDim2.fromOffset(280, 140),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Theme.BackgroundSecondary,
+			BorderSizePixel = 0,
+			ZIndex = 451,
+			Parent = tourOverlay
+		})
+		Corner(tourBox, 12)
+		Stroke(tourBox, "Primary", 2, 0)
+		Shadow(tourBox, 0.3)
+
+		local stepLabel = Create("TextLabel", {
+			Text = "",
+			Font = DefaultFontBold,
+			TextSize = 10 + AccessibilityFontSize,
+			TextColor3 = Theme.TextMuted,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(16, 10),
+			Size = UDim2.new(1, -32, 0, 14),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 452,
+			Parent = tourBox
+		})
+
+		local tourTitle = Create("TextLabel", {
+			Text = "",
+			Font = DefaultFontBold,
+			TextSize = 15 + AccessibilityFontSize,
+			TextColor3 = Theme.Primary,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(16, 28),
+			Size = UDim2.new(1, -32, 0, 20),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 452,
+			Parent = tourBox
+		})
+
+		local tourDesc = Create("TextLabel", {
+			Text = "",
+			Font = DefaultFont,
+			TextSize = 12 + AccessibilityFontSize,
+			TextColor3 = Theme.TextSecondary,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(16, 52),
+			Size = UDim2.new(1, -32, 0, 48),
+			ZIndex = 452,
+			Parent = tourBox
+		})
+
+		local prevBtn = Create("TextButton", {
+			Text = Library:T("tour_prev"),
+			Font = DefaultFontSemibold,
+			TextSize = 11 + AccessibilityFontSize,
+			TextColor3 = Theme.TextSecondary,
+			BackgroundColor3 = Theme.Surface,
+			Size = UDim2.fromOffset(70, 26),
+			Position = UDim2.fromOffset(16, 106),
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			ZIndex = 452,
+			Parent = tourBox
+		})
+		Corner(prevBtn, 6)
+
+		local nextBtn = Create("TextButton", {
+			Text = Library:T("tour_next"),
+			Font = DefaultFontSemibold,
+			TextSize = 11 + AccessibilityFontSize,
+			TextColor3 = Theme.Background,
+			BackgroundColor3 = Theme.Primary,
+			Size = UDim2.fromOffset(70, 26),
+			Position = UDim2.new(1, -86, 0, 106),
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			ZIndex = 452,
+			Parent = tourBox
+		})
+		Corner(nextBtn, 6)
+
+		local function showStep(idx)
+			local step = steps[idx]
+			if not step then return end
+			stepLabel.Text = Library:T("tour_step") .. " " .. tostring(idx) .. "/" .. tostring(#steps)
+			tourTitle.Text = step.Title or ""
+			tourDesc.Text = step.Description or ""
+			prevBtn.Visible = idx > 1
+			nextBtn.Text = idx >= #steps and Library:T("tour_finish") or Library:T("tour_next")
+		end
+
+		local function closeTour()
+			self.TourActive = false
+			Tween(tourOverlay, { BackgroundTransparency = 1 }, 0.2)
+			Tween(tourBox, { Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 }, 0.25, nil, nil, function()
+				if tourOverlay and tourOverlay.Parent then tourOverlay:Destroy() end
+			end)
+		end
+
+		showStep(1)
+
+		prevBtn.MouseButton1Click:Connect(function()
+			if currentStep > 1 then
+				currentStep = currentStep - 1
+				showStep(currentStep)
+			end
+		end)
+
+		nextBtn.MouseButton1Click:Connect(function()
+			if currentStep >= #steps then
+				closeTour()
+			else
+				currentStep = currentStep + 1
+				showStep(currentStep)
+			end
+		end)
+	end
+
+	function self:_selectTab(tab)
+		if self.CurrentTab == tab then return end
+		if self.CurrentTab then
+			local ct = self.CurrentTab
+			Tween(ct.TabButton, { BackgroundColor3 = Theme.Surface }, AnimSpeed.Normal)
+			Tween(ct.TabLabel, { TextColor3 = Theme.TextSecondary }, AnimSpeed.Normal)
+			Tween(ct.Indicator, { BackgroundTransparency = 1 }, AnimSpeed.Normal)
+			ct.Page.Visible = false
+			if ct.TabButton:FindFirstChild("TabIcon") then
+				Tween(ct.TabButton.TabIcon, { ImageColor3 = Theme.TextSecondary }, AnimSpeed.Normal)
+			end
+		end
+		self.CurrentTab = tab
+		Tween(tab.TabButton, { BackgroundColor3 = Theme.SurfaceActive }, AnimSpeed.Normal)
+		Tween(tab.TabLabel, { TextColor3 = Theme.Primary }, AnimSpeed.Normal)
+		Tween(tab.Indicator, { BackgroundTransparency = 0 }, AnimSpeed.Normal)
+		tab.Page.Visible = true
+		if tab.TabButton:FindFirstChild("TabIcon") then
+			Tween(tab.TabButton.TabIcon, { ImageColor3 = Theme.Primary }, AnimSpeed.Normal)
+		end
+		self.Events:Emit("TabChanged", tab)
+	end
+
+	function self:_closeAllDropdowns()
+		for _, dd in ipairs(self.Dropdowns) do
+			if dd and dd.ForceClose then
+				pcall(function() dd:ForceClose() end)
+			end
+		end
+	end
+
+	function self:_registerDropdown(dropdownObj)
+		table.insert(self.Dropdowns, dropdownObj)
+	end
+
+	function self:_registerElement(name, obj)
+		table.insert(self.AllElements, { name = name, obj = obj })
+	end
+
+	function self:SearchElements(query: string): { { name: string, obj: any } }
+		local results = {}
+		local q = query:lower()
+		for _, elem in ipairs(self.AllElements) do
+			if elem.name:lower():find(q, 1, true) then
+				table.insert(results, elem)
+			end
+		end
+		return results
+	end
+
+	function self:_collectFlags()
+		local data = {}
+		for flag, getter in pairs(self.FlagGetters) do
+			data[flag] = SerializeValue(getter())
+		end
+		return data
+	end
+
+	function self:_applyFlags(data)
+		for flag, raw in pairs(data) do
+			local setter = self.FlagSetters[flag]
+			if setter then
+				pcall(function() setter(DeserializeValue(raw)) end)
+			end
+		end
+	end
+
+	function self:ResetAllFlags()
+		for flag, defaultVal in pairs(self.FlagDefaults) do
+			local setter = self.FlagSetters[flag]
+			if setter then
+				pcall(function() setter(defaultVal) end)
+			end
+		end
+	end
+
+	function self:PushConfigState()
+		local state = self:_collectFlags()
+		self.ConfigHistoryIndex = self.ConfigHistoryIndex + 1
+		self.ConfigHistory[self.ConfigHistoryIndex] = state
+		for i = self.ConfigHistoryIndex + 1, #self.ConfigHistory do
+			self.ConfigHistory[i] = nil
+		end
+		if #self.ConfigHistory > 50 then
+			table.remove(self.ConfigHistory, 1)
+			self.ConfigHistoryIndex = self.ConfigHistoryIndex - 1
+		end
+	end
+
+	function self:Undo()
+		if self.ConfigHistoryIndex <= 1 then return false end
+		self.ConfigHistoryIndex = self.ConfigHistoryIndex - 1
+		local state = self.ConfigHistory[self.ConfigHistoryIndex]
+		if state then
+			self:_applyFlags(state)
+			self.Events:Emit("Undo")
+			return true
+		end
+		return false
+	end
+
+	function self:Redo()
+		if self.ConfigHistoryIndex >= #self.ConfigHistory then return false end
+		self.ConfigHistoryIndex = self.ConfigHistoryIndex + 1
+		local state = self.ConfigHistory[self.ConfigHistoryIndex]
+		if state then
+			self:_applyFlags(state)
+			self.Events:Emit("Redo")
+			return true
+		end
+		return false
+	end
+
+	function self:SearchFlags(query: string): { [string]: any }
+		local results = {}
+		local q = query:lower()
+		for flag, getter in pairs(self.FlagGetters) do
+			if flag:lower():find(q, 1, true) then
+				results[flag] = getter()
+			end
+		end
+		return results
+	end
+
+	function self:SetCompactMode(enabled: boolean)
+		self.IsCompact = enabled
+		for _, tab in ipairs(self.AllTabs) do
+			if tab.Page then
+				local layout = tab.Page:FindFirstChildOfClass("UIListLayout")
+				if layout then
+					layout.FillDirection = enabled and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
+					pcall(function() layout.Wraps = enabled end)
+				end
+			end
+		end
+	end
+
+	function self:EnableSync(webhookUrl: string)
+		self.SyncWebhook = webhookUrl
+	end
+
+	function self:SyncOut()
+		if not self.SyncWebhook then return false, "No webhook configured" end
+		local data = self:_collectFlags()
+		local payload = HttpService:JSONEncode({
+			content = "",
+			embeds = {{
+				title = "DcusHub Config Sync",
+				description = "Config update from " .. Player.Name .. " (ID: " .. tostring(Player.UserId) .. ")",
+				color = 16711680,
+				fields = (function()
+					local fields = {}
+					for k, v in pairs(data) do
+						table.insert(fields, { name = tostring(k), value = tostring(HttpService:JSONEncode(v)), inline = true })
+						if #fields >= 25 then break end
+					end
+					return fields
+				end)(),
+				timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			}}
+		})
+		return HttpRequest(self.SyncWebhook, "POST", { ["Content-Type"] = "application/json" }, payload)
+	end
+
+	function self:EnableAutoSave(interval: number?, configName: string?)
+		self.AutoSaveEnabled = true
+		self.AutoSaveInterval = interval or 60
+		local saveName = configName or "autosave"
+		if self.AutoSaveConn then
+			pcall(function() self.AutoSaveConn:Disconnect() end)
+			self.AutoSaveConn = nil
+		end
+		local lastAutoSave = os.clock()
+		self.AutoSaveConn = RunService.Heartbeat:Connect(function()
+			if not self.AutoSaveEnabled then return end
+			local now = os.clock()
+			if now - lastAutoSave >= self.AutoSaveInterval then
+				lastAutoSave = now
+				pcall(function()
+					self:SaveConfig(saveName)
+				end)
+			end
+		end)
+		self:AddConnection(self.AutoSaveConn)
+	end
+
+	function self:DisableAutoSave()
+		self.AutoSaveEnabled = false
+		if self.AutoSaveConn then
+			pcall(function() self.AutoSaveConn:Disconnect() end)
+			self.AutoSaveConn = nil
+		end
+	end
+
+	function self:GetProfiles(): { string }
+		if not FileSystemSupport then return {} end
+		local path = "DcusConfigs/" .. self.ConfigFolder .. "/profiles"
+		local r = {}
+		pcall(function()
+			if isfolder(path) then
+				for _, fp in ipairs(listfiles(path)) do
+					local fn = fp:match("([^/\\]+)%.json$")
+					if fn then table.insert(r, fn) end
+				end
+			end
+		end)
+		table.sort(r)
+		return r
+	end
+
+	function self:SaveProfile(name: string): (boolean, string?)
+		if not FileSystemSupport then return false, "Filesystem not supported" end
+		if not name or name == "" then return false, "Invalid profile name" end
+		local path = "DcusConfigs/" .. self.ConfigFolder .. "/profiles"
+		local ok, err = pcall(function()
+			if not isfolder("DcusConfigs") then makefolder("DcusConfigs") end
+			if not isfolder("DcusConfigs/" .. self.ConfigFolder) then makefolder("DcusConfigs/" .. self.ConfigFolder) end
+			if not isfolder(path) then makefolder(path) end
+			local rawData = HttpService:JSONEncode(self:_collectFlags())
+			if #rawData > MAX_CONFIG_SIZE then
+				error(Library:T("config_too_large"))
+			end
+			writefile(path .. "/" .. name .. ".json", rawData)
+		end)
+		if ok then self.CurrentProfile = name end
+		return ok, err
+	end
+
+	function self:LoadProfile(name: string): (boolean, string?)
+		if not FileSystemSupport then return false, "Filesystem not supported" end
+		if not name or name == "" then return false, "Invalid profile name" end
+		local fp = "DcusConfigs/" .. self.ConfigFolder .. "/profiles/" .. name .. ".json"
+		local ok, err = pcall(function()
+			if not isfile(fp) then error("Profile not found: " .. name) end
+			local raw = readfile(fp)
+			local parsed = HttpService:JSONDecode(raw)
+			self:PushConfigState()
+			self:_applyFlags(parsed)
+			self.CurrentProfile = name
+		end)
+		return ok, err
+	end
+
+	function self:DeleteProfile(name: string): (boolean, string?)
+		if not FileSystemSupport then return false, "Filesystem not supported" end
+		if not name or name == "" then return false, "Invalid profile name" end
+		local fp = "DcusConfigs/" .. self.ConfigFolder .. "/profiles/" .. name .. ".json"
+		local ok, err = pcall(function()
+			if isfile(fp) then delfile(fp) else error("Profile not found: " .. name) end
+		end)
+		return ok, err
+	end
+
+	function self:SaveConfig(name: string, useEncryption: boolean?): (boolean, string?)
+		if not FileSystemSupport then return false, "Filesystem not supported" end
+		if not name or name == "" then return false, "Invalid config name" end
+		local path = "DcusConfigs/" .. self.ConfigFolder
+		local ok, err = pcall(function()
+			if not isfolder("DcusConfigs") then makefolder("DcusConfigs") end
+			if not isfolder(path) then makefolder(path) end
+			local rawData = HttpService:JSONEncode(self:_collectFlags())
+			if #rawData > MAX_CONFIG_SIZE then
+				error(Library:T("config_too_large"))
+			end
+			if useEncryption then
+				rawData = XorEncrypt(rawData)
+			end
+			writefile(path .. "/" .. name .. ".json", rawData)
+		end)
+		if ok then self:PushConfigState() end
+		self.Events:Emit("ConfigSaved", name)
+		return ok, err
+	end
+
+	function self:LoadConfig(name: string): (boolean, string?)
+		if not FileSystemSupport then return false, "Filesystem not supported" end
+		if not name or name == "" then return false, "Invalid config name" end
+		local fp = "DcusConfigs/" .. self.ConfigFolder .. "/" .. name .. ".json"
+		local ok, err = pcall(function()
+			if not isfile(fp) then error("Config not found: " .. name) end
+			local raw = readfile(fp)
+			local parsed
+			local directOk, directResult = pcall(function()
+				return HttpService:JSONDecode(raw)
+			end)
+			if directOk then
+				parsed = directResult
+			else
+				local decrypted = XorDecrypt(raw)
+				parsed = HttpService:JSONDecode(decrypted)
+			end
+			self:PushConfigState()
+			self:_applyFlags(parsed)
+		end)
+		self.Events:Emit("ConfigLoaded", name)
+		return ok, err
+	end
+
+	function self:DeleteConfig(name: string): (boolean, string?)
+		if not FileSystemSupport then return false, "Filesystem not supported" end
+		if not name or name == "" then return false, "Invalid config name" end
+		local fp = "DcusConfigs/" .. self.ConfigFolder .. "/" .. name .. ".json"
+		local ok, err = pcall(function()
+			if isfile(fp) then delfile(fp) else error("Config not found: " .. name) end
+		end)
+		self.Events:Emit("ConfigDeleted", name)
+		return ok, err
+	end
+
+	function self:GetConfigs(): { string }
+		if not FileSystemSupport then return {} end
+		local path = "DcusConfigs/" .. self.ConfigFolder
+		local r = {}
+		pcall(function()
+			if isfolder(path) then
+				for _, fp in ipairs(listfiles(path)) do
+					local fn = fp:match("([^/\\]+)%.json$")
+					if fn then table.insert(r, fn) end
+				end
+			end
+		end)
+		table.sort(r)
+		return r
+	end
+
+	function self:ExportConfig(): string?
+		local ok, result = pcall(function()
+			return HttpService:JSONEncode(self:_collectFlags())
+		end)
+		if ok then return result end
+		return nil
+	end
+
+	function self:ImportConfig(jsonString: string): (boolean, string?)
+		local ok, err = pcall(function()
+			local parsed = HttpService:JSONDecode(jsonString)
+			self:PushConfigState()
+			self:_applyFlags(parsed)
+		end)
+		return ok, err
+	end
+
+	function self:Destroy()
+		self:_closeAllDropdowns()
+		self:DisableAutoSave()
+		self._connectionPool:DisconnectAll()
+		self.Events:RemoveAll()
+		if self.ActiveContextMenu and self.ActiveContextMenu.Parent then
+			pcall(function() self.ActiveContextMenu:Destroy() end)
+		end
+		if self.ShadowBacking then pcall(function() self.ShadowBacking:Destroy() end); self.ShadowBacking = nil end
+		if self.MobileButton then pcall(function() self.MobileButton:Destroy() end); self.MobileButton = nil end
+		if self.Gui then pcall(function() self.Gui:Destroy() end); self.Gui = nil end
+		for i, w in ipairs(Library.Windows) do
+			if w == self then table.remove(Library.Windows, i); break end
+		end
+	end
+
+	function self:CreateSection(sectionName: string)
+		local SectionObj = {}
+		SectionObj.Name = sectionName
+		SectionObj.Window = self
+		SectionObj.Collapsed = false
+
+		SectionObj.Frame = Create("Frame", {
+			Name = "Section_" .. sectionName,
+			Size = UDim2.new(1, -8, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			ZIndex = 14,
+			Parent = self.SidebarScroll
+		})
+		List(SectionObj.Frame, 3)
+
+		SectionObj.HeaderButton = Create("TextButton", {
+			Text = "",
+			Size = UDim2.new(1, 0, 0, 30),
+			BackgroundColor3 = Theme.BackgroundTertiary,
+			BackgroundTransparency = 0.5,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			ZIndex = 15,
+			Parent = SectionObj.Frame
+		})
+		RegisterTheme(SectionObj.HeaderButton, "BackgroundColor3", "BackgroundTertiary", 0.35)
+		Corner(SectionObj.HeaderButton, 8)
+
+		local hl = Create("TextLabel", {
+			Text = sectionName,
+			Font = DefaultFontBold,
+			TextSize = 12 + AccessibilityFontSize,
+			TextColor3 = Theme.TextMuted,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(12, 0),
+			Size = UDim2.new(1, -36, 1, 0),
+			ZIndex = 16,
+			Parent = SectionObj.HeaderButton
+		})
+		RegisterTheme(hl, "TextColor3", "TextMuted", 0.35)
+
+		local al = Create("TextLabel", {
+			Text = "v",
+			Font = DefaultFontBold,
+			TextSize = 12,
+			TextColor3 = Theme.TextMuted,
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(20, 30),
+			Position = UDim2.new(1, -24, 0, 0),
+			ZIndex = 16,
+			Parent = SectionObj.HeaderButton
+		})
+		RegisterTheme(al, "TextColor3", "TextMuted", 0.35)
+
+		SectionObj.TabHolder = Create("Frame", {
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			ClipsDescendants = true,
+			ZIndex = 14,
+			Parent = SectionObj.Frame
+		})
+		List(SectionObj.TabHolder, 3)
+
+		SectionObj.HeaderButton.MouseEnter:Connect(function()
+			Tween(hl, { TextColor3 = Theme.Primary }, AnimSpeed.Fast)
+		end)
+		SectionObj.HeaderButton.MouseLeave:Connect(function()
+			Tween(hl, { TextColor3 = Theme.TextMuted }, AnimSpeed.Fast)
+		end)
+		SectionObj.HeaderButton.MouseButton1Click:Connect(function()
+			SectionObj.Collapsed = not SectionObj.Collapsed
+			if SectionObj.Collapsed then
+				Tween(al, { Rotation = -90 }, AnimSpeed.Normal)
+				SectionObj.TabHolder.Visible = false
+			else
+				SectionObj.TabHolder.Visible = true
+				Tween(al, { Rotation = 0 }, AnimSpeed.Normal)
+			end
+		end)
+
+		function SectionObj:NewTab(tabName: string, icon: string?)
+			local Tab = {}
+			Tab.Window = self.Window
+			Tab.Badges = {}
+			Tab._pool = ConnectionPool.new()
+
+			Tab.TabButton = Create("TextButton", {
+				Name = "Tab_" .. tabName,
+				Text = "",
+				Size = UDim2.new(1, 0, 0, IsMobile and math.floor(42 * Library.MobileScale) or 36),
+				BackgroundColor3 = Theme.Surface,
+				AutoButtonColor = false,
+				BorderSizePixel = 0,
+				ZIndex = 15,
+				Parent = self.TabHolder
+			})
+			RegisterTheme(Tab.TabButton, "BackgroundColor3", "Surface", 0.35)
+			Corner(Tab.TabButton, 8)
+
+			Tab.Indicator = Create("Frame", {
+				Size = UDim2.new(0, 3, 0.65, 0),
+				Position = UDim2.new(0, 2, 0.175, 0),
+				BackgroundColor3 = Theme.Primary,
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ZIndex = 16,
+				Parent = Tab.TabButton
+			})
+			RegisterTheme(Tab.Indicator, "BackgroundColor3", "Primary", 0.35)
+			Corner(Tab.Indicator, 2)
+
+			local tox = 14
+			if icon and icon ~= "" then
+				local tabIcon = Create("ImageLabel", {
+					Name = "TabIcon",
+					Size = UDim2.fromOffset(18, 18),
+					Position = UDim2.new(0, 10, 0.5, 0),
+					AnchorPoint = Vector2.new(0, 0.5),
+					BackgroundTransparency = 1,
+					Image = icon,
+					ImageColor3 = Theme.TextSecondary,
+					ZIndex = 16,
+					Parent = Tab.TabButton
+				})
+				RegisterTheme(tabIcon, "ImageColor3", "TextSecondary", 0.35)
+				tox = 34
+			end
+
+			Tab.TabLabel = Create("TextLabel", {
+				Text = tabName,
+				Font = DefaultFontSemibold,
+				TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+				TextColor3 = Theme.TextSecondary,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(tox, 0),
+				Size = UDim2.new(1, -tox - 6, 1, 0),
+				ZIndex = 16,
+				Parent = Tab.TabButton
+			})
+			RegisterTheme(Tab.TabLabel, "TextColor3", "TextSecondary", 0.35)
+
+			Tab.BadgeLabel = Create("TextLabel", {
+				Text = "",
+				Font = DefaultFontBold,
+				TextSize = 10,
+				TextColor3 = Color3.new(1, 1, 1),
+				BackgroundColor3 = Theme.Error,
+				BackgroundTransparency = 1,
+				Size = UDim2.fromOffset(18, 18),
+				Position = UDim2.new(1, -22, 0.5, 0),
+				AnchorPoint = Vector2.new(0, 0.5),
+				ZIndex = 17,
+				Visible = false,
+				Parent = Tab.TabButton
+			})
+			Corner(Tab.BadgeLabel, 999)
+
+			function Tab:SetBadge(text: string?, color: Color3?)
+				if text and text ~= "" then
+					Tab.BadgeLabel.Text = text
+					Tab.BadgeLabel.BackgroundColor3 = color or Theme.Error
+					Tab.BadgeLabel.BackgroundTransparency = 0
+					Tab.BadgeLabel.Visible = true
+				else
+					Tab.BadgeLabel.Visible = false
+					Tab.BadgeLabel.BackgroundTransparency = 1
+				end
+			end
+
+			function Tab:SetBadgeCount(count: number)
+				if count > 0 then
+					Tab.BadgeLabel.Text = count > 99 and "99+" or tostring(count)
+					Tab.BadgeLabel.BackgroundColor3 = Theme.Error
+					Tab.BadgeLabel.BackgroundTransparency = 0
+					Tab.BadgeLabel.Visible = true
+				else
+					Tab.BadgeLabel.Visible = false
+					Tab.BadgeLabel.BackgroundTransparency = 1
+				end
+			end
+
+			function Tab:ClearBadge()
+				Tab.BadgeLabel.Visible = false
+				Tab.BadgeLabel.BackgroundTransparency = 1
+			end
+
+			Tab.Page = Create("ScrollingFrame", {
+				Name = "TabContent_" .. tabName,
+				Size = UDim2.fromScale(1, 1),
+				BackgroundTransparency = 1,
+				ScrollBarThickness = 4,
+				ScrollBarImageColor3 = Theme.Primary,
+				ScrollBarImageTransparency = 0.4,
+				CanvasSize = UDim2.fromOffset(0, 0),
+				AutomaticCanvasSize = Enum.AutomaticSize.Y,
+				Visible = false,
+				ZIndex = 12,
+				Parent = self.Window.Pages
+			})
+			ApplyCustomScrollbar(Tab.Page)
+			Padding(Tab.Page, 16, 16, 16, 16)
+			List(Tab.Page, 14)
+
+			Tab.TabButton.MouseEnter:Connect(function()
+				if self.Window.CurrentTab ~= Tab then
+					Tween(Tab.TabButton, { BackgroundColor3 = Theme.SurfaceHover }, AnimSpeed.Fast)
+				end
+				PlaySound("Hover")
+			end)
+			Tab.TabButton.MouseLeave:Connect(function()
+				if self.Window.CurrentTab ~= Tab then
+					Tween(Tab.TabButton, { BackgroundColor3 = Theme.Surface }, AnimSpeed.Fast)
+				end
+			end)
+			Tab.TabButton.MouseButton1Click:Connect(function()
+				PlaySound("Click")
+				self.Window:_selectTab(Tab)
+			end)
+
+			table.insert(self.Window.AllTabs, Tab)
+			if #self.Window.AllTabs == 1 then
+				self.Window:_selectTab(Tab)
+			end
+
+			local function createElementFrame(height: number, targetPage: Instance?, animate: boolean?): Frame
+				local parent = targetPage or Tab.Page
+				local f = Create("Frame", {
+					Size = UDim2.new(1, 0, 0, height),
+					BackgroundColor3 = Theme.BackgroundSecondary,
+					BorderSizePixel = 0,
+					ZIndex = 13,
+					Parent = parent
+				})
+				RegisterTheme(f, "BackgroundColor3", "BackgroundSecondary", 0.35)
+				Corner(f, 10)
+				Stroke(f, "Border", 1, 0.6)
+				if animate ~= false then
+					f:SetAttribute("_targetHeight", height)
+					AnimateElementIn(f)
+				end
+				return f
+			end
+
+			local function wrapCallback(cb, debounceTime)
+				if debounceTime and debounceTime > 0 then
+					return Debounce(cb, debounceTime)
+				end
+				return cb
+			end
+
+			function Tab:Button(btnConfig: ButtonConfig)
+				if not SafeCreateElement("ButtonConfig", btnConfig) then return nil end
+				local text = btnConfig.Name or btnConfig.Text or "Button"
+				local callback = wrapCallback(btnConfig.Callback or function() end, btnConfig.Debounce)
+				local obj = CreateElement()
+				obj.enabled = true
+				obj.frame = createElementFrame(IsMobile and math.floor(46 * Library.MobileScale) or 40)
+
+				local btn = Create("TextButton", {
+					Text = text,
+					Font = DefaultFontSemibold,
+					TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					BackgroundTransparency = 1,
+					Size = UDim2.fromScale(1, 1),
+					AutoButtonColor = false,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				RegisterTheme(btn, "TextColor3", "Text", 0.35)
+
+				if btnConfig.Tooltip then
+					AddTooltip(obj.frame, btnConfig.Tooltip, Tab.Window.Gui, btnConfig.TooltipDelay, true)
+				end
+
+				obj._pool:Add(btn.MouseEnter:Connect(function()
+					if not obj.enabled then return end
+					Tween(obj.frame, { BackgroundColor3 = Theme.Primary }, AnimSpeed.Fast)
+					Tween(btn, { TextColor3 = Theme.Background }, AnimSpeed.Fast)
+					PlaySound("Hover")
+				end))
+				obj._pool:Add(btn.MouseLeave:Connect(function()
+					if not obj.enabled then return end
+					Tween(obj.frame, { BackgroundColor3 = Theme.BackgroundSecondary }, AnimSpeed.Fast)
+					Tween(btn, { TextColor3 = Theme.Text }, AnimSpeed.Fast)
+				end))
+				obj._pool:Add(btn.MouseButton1Click:Connect(function()
+					if not obj.enabled then return end
+					Ripple(obj.frame, obj.frame.AbsoluteSize.X / 2, obj.frame.AbsoluteSize.Y / 2)
+					PlaySound("Click")
+					callback()
+					Tab.Window.Events:Emit("ButtonClicked", text)
+				end))
+
+				function obj:SetText(t) btn.Text = t end
+				function obj:SetEnabled(e)
+					self.enabled = e
+					if e then
+						Tween(self.frame, { BackgroundColor3 = Theme.BackgroundSecondary }, AnimSpeed.Fast)
+						Tween(btn, { TextColor3 = Theme.Text }, AnimSpeed.Fast)
+					else
+						Tween(self.frame, { BackgroundColor3 = Theme.Disabled }, AnimSpeed.Fast)
+						Tween(btn, { TextColor3 = Theme.DisabledText }, AnimSpeed.Fast)
+					end
+					return self
+				end
+
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:Toggle(tglConfig: ToggleConfig)
+				if not SafeCreateElement("ToggleConfig", tglConfig) then return nil end
+				local text = tglConfig.Name or "Toggle"
+				local callback = wrapCallback(tglConfig.Callback or function() end, tglConfig.Debounce)
+				local state = tglConfig.Default or false
+				local flag = tglConfig.Flag
+				local obj = CreateElement()
+				obj.enabled = true
+				obj.frame = createElementFrame(IsMobile and math.floor(48 * Library.MobileScale) or 42)
+
+				Create("TextLabel", {
+					Text = text,
+					Font = DefaultFont,
+					TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(14, 0),
+					Size = UDim2.new(1, -72, 1, 0),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				local bg = Create("Frame", {
+					Size = UDim2.fromOffset(44, 24),
+					Position = UDim2.new(1, -56, 0.5, 0),
+					AnchorPoint = Vector2.new(0, 0.5),
+					BackgroundColor3 = state and Theme.ToggleOn or Theme.ToggleOff,
+					BorderSizePixel = 0,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				Corner(bg, 12)
+
+				local ci = Create("Frame", {
+					Size = UDim2.fromOffset(18, 18),
+					Position = state and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+					AnchorPoint = Vector2.new(0, 0.5),
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 15,
+					Parent = bg
+				})
+				Corner(ci, 999)
+
+				local clickBtn = Create("TextButton", {
+					Text = "",
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					ZIndex = 16,
+					Parent = obj.frame
+				})
+
+				local function apply()
+					Tween(bg, { BackgroundColor3 = state and Theme.ToggleOn or Theme.ToggleOff }, AnimSpeed.Normal)
+					Tween(ci, { Position = state and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0) }, AnimSpeed.Normal, Enum.EasingStyle.Back)
+				end
+
+				obj._pool:Add(clickBtn.MouseButton1Click:Connect(function()
+					if not obj.enabled then return end
+					state = not state
+					apply()
+					PlaySound("Toggle")
+					callback(state)
+				end))
+
+				function obj:SetValue(v)
+					state = v
+					apply()
+					callback(state)
+					return self
+				end
+				function obj:GetValue() return state end
+
+				if flag then
+					Tab.Window.FlagGetters[flag] = function() return state end
+					Tab.Window.FlagSetters[flag] = function(v) obj:SetValue(v) end
+					Tab.Window.FlagDefaults[flag] = tglConfig.Default or false
+					Tab.Window.Flags[flag] = obj
+				end
+
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:Slider(sliderConfig: SliderConfig)
+				if not SafeCreateElement("SliderConfig", sliderConfig) then return nil end
+				local text = sliderConfig.Name or "Slider"
+				local min = sliderConfig.Min or 0
+				local max = sliderConfig.Max or 100
+				local default = math.clamp(sliderConfig.Default or min, min, max)
+				local increment = sliderConfig.Increment or 1
+				local callback = wrapCallback(sliderConfig.Callback or function() end, sliderConfig.Debounce)
+				local flag = sliderConfig.Flag
+				local unit = sliderConfig.Unit or ""
+				local value = default
+				local obj = CreateElement()
+				obj.enabled = true
+				obj.frame = createElementFrame(52)
+
+				Create("TextLabel", {
+					Text = text,
+					Font = DefaultFont,
+					TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(14, 6),
+					Size = UDim2.new(0.6, 0, 0, 18),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				local vl = Create("TextLabel", {
+					Text = tostring(value) .. unit,
+					Font = DefaultFontBold,
+					TextSize = 13 + AccessibilityFontSize,
+					TextColor3 = Theme.Primary,
+					TextXAlignment = Enum.TextXAlignment.Right,
+					BackgroundTransparency = 1,
+					Position = UDim2.new(0.6, 0, 0, 6),
+					Size = UDim2.new(0.4, -14, 0, 18),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				RegisterTheme(vl, "TextColor3", "Primary", 0.35)
+
+				local trk = Create("Frame", {
+					Size = UDim2.new(1, -28, 0, 8),
+					Position = UDim2.fromOffset(14, 34),
+					BackgroundColor3 = Theme.Surface,
+					BorderSizePixel = 0,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				RegisterTheme(trk, "BackgroundColor3", "Surface", 0.35)
+				Corner(trk, 4)
+
+				local fl = Create("Frame", {
+					Size = UDim2.new((value - min) / math.max(max - min, 1), 0, 1, 0),
+					BackgroundColor3 = Theme.Primary,
+					BorderSizePixel = 0,
+					ZIndex = 15,
+					Parent = trk
+				})
+				RegisterTheme(fl, "BackgroundColor3", "Primary", 0.35)
+				Corner(fl, 4)
+
+				local th = Create("Frame", {
+					Size = UDim2.fromOffset(16, 16),
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new((value - min) / math.max(max - min, 1), 0, 0.5, 0),
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 16,
+					Parent = trk
+				})
+				Corner(th, 999)
+				Stroke(th, "Primary", 2, 0)
+
+				local dragging = false
+
+				local function snap(v)
+					return math.floor(v / increment + 0.5) * increment
+				end
+
+				local function updateVisual()
+					local d = (value - min) / math.max(max - min, 1)
+					Tween(fl, { Size = UDim2.new(d, 0, 1, 0) }, AnimSpeed.Fast)
+					Tween(th, { Position = UDim2.new(d, 0, 0.5, 0) }, AnimSpeed.Fast)
+					vl.Text = tostring(value) .. unit
+				end
+
+				local function updateSlider(px)
+					local r = math.clamp((px - trk.AbsolutePosition.X) / trk.AbsoluteSize.X, 0, 1)
+					value = math.clamp(snap(min + (max - min) * r), min, max)
+					updateVisual()
+					callback(value)
+				end
+
+				local tb = Create("TextButton", {
+					Text = "",
+					Size = UDim2.new(1, 0, 1, 8),
+					Position = UDim2.fromOffset(0, -4),
+					BackgroundTransparency = 1,
+					ZIndex = 17,
+					Parent = trk
+				})
+
+				obj._pool:Add(tb.InputBegan:Connect(function(i)
+					if not obj.enabled then return end
+					if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+						dragging = true
+						updateSlider(i.Position.X)
+					end
+				end))
+
+				obj._pool:Add(UIS.InputChanged:Connect(function(i)
+					if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+						updateSlider(i.Position.X)
+					end
+				end))
+
+				obj._pool:Add(UIS.InputEnded:Connect(function(i)
+					if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+						dragging = false
+					end
+				end))
+
+				function obj:SetValue(v)
+					value = math.clamp(snap(v), min, max)
+					updateVisual()
+					callback(value)
+					return self
+				end
+				function obj:GetValue() return value end
+
+				if flag then
+					Tab.Window.FlagGetters[flag] = function() return value end
+					Tab.Window.FlagSetters[flag] = function(v) obj:SetValue(v) end
+					Tab.Window.FlagDefaults[flag] = default
+					Tab.Window.Flags[flag] = obj
+				end
+
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:Dropdown(dropConfig: DropdownConfig)
+				if not SafeCreateElement("DropdownConfig", dropConfig) then return nil end
+				local text = dropConfig.Name or "Dropdown"
+				local options = dropConfig.Options or dropConfig.List or {}
+				local multiSelect = dropConfig.MultiSelect or false
+				local selected = multiSelect and (type(dropConfig.Default) == "table" and dropConfig.Default or {}) or (dropConfig.Default or options[1] or "")
+				local callback = wrapCallback(dropConfig.Callback or function() end, dropConfig.Debounce)
+				local flag = dropConfig.Flag
+				local opened = false
+				local obj = CreateElement()
+				obj.enabled = true
+
+				obj.frame = Create("Frame", {
+					Size = UDim2.new(1, 0, 0, 60),
+					BackgroundColor3 = Theme.BackgroundSecondary,
+					BorderSizePixel = 0,
+					ClipsDescendants = false,
+					ZIndex = 13,
+					Parent = Tab.Page
+				})
+				RegisterTheme(obj.frame, "BackgroundColor3", "BackgroundSecondary", 0.35)
+				Corner(obj.frame, 10)
+				Stroke(obj.frame, "Border", 1, 0.6)
+
+				Create("TextLabel", {
+					Text = text,
+					Font = DefaultFont,
+					TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(14, 4),
+					Size = UDim2.new(1, -28, 0, 20),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				local function getDisplay()
+					return multiSelect and (#selected == 0 and Library:T("none") or table.concat(selected, ", ")) or tostring(selected)
+				end
+
+				local db = Create("TextButton", {
+					Text = "  " .. getDisplay(),
+					Font = DefaultFont,
+					TextSize = 12 + AccessibilityFontSize,
+					TextColor3 = Theme.TextSecondary,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundColor3 = Theme.Surface,
+					Size = UDim2.new(1, -28, 0, 30),
+					Position = UDim2.fromOffset(14, 26),
+					AutoButtonColor = false,
+					BorderSizePixel = 0,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				Corner(db, 8)
+
+				local arrow = Create("TextLabel", {
+					Text = "v",
+					Font = DefaultFontBold,
+					TextSize = 12,
+					TextColor3 = Theme.TextMuted,
+					BackgroundTransparency = 1,
+					Size = UDim2.fromOffset(20, 30),
+					Position = UDim2.new(1, -24, 0, 0),
+					ZIndex = 15,
+					Parent = db
+				})
+
+				local oh = Create("Frame", {
+					Size = UDim2.new(1, -28, 0, 0),
+					Position = UDim2.fromOffset(14, 58),
+					BackgroundColor3 = Theme.BackgroundTertiary,
+					BorderSizePixel = 0,
+					ClipsDescendants = true,
+					Visible = false,
+					ZIndex = 100,
+					Parent = obj.frame
+				})
+				Corner(oh, 8)
+
+				local os_scroll = Create("ScrollingFrame", {
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					ScrollBarThickness = 3,
+					ScrollBarImageColor3 = Theme.Primary,
+					CanvasSize = UDim2.fromOffset(0, 0),
+					AutomaticCanvasSize = Enum.AutomaticSize.Y,
+					ZIndex = 100,
+					Parent = oh
+				})
+				Padding(os_scroll, 4, 4, 4, 4)
+				List(os_scroll, 2)
+
+				local function rebuild()
+					for _, c in ipairs(os_scroll:GetChildren()) do
+						if c:IsA("TextButton") then c:Destroy() end
+					end
+					for _, opt in ipairs(options) do
+						local active = multiSelect and (table.find(selected, opt) ~= nil) or (selected == opt)
+						local ob = Create("TextButton", {
+							Text = "  " .. opt,
+							Font = DefaultFont,
+							TextSize = 12 + AccessibilityFontSize,
+							TextColor3 = active and Theme.Primary or Theme.TextSecondary,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							BackgroundColor3 = Theme.Surface,
+							BackgroundTransparency = 1,
+							Size = UDim2.new(1, 0, 0, 28),
+							AutoButtonColor = false,
+							ZIndex = 100,
+							Parent = os_scroll
+						})
+						Corner(ob, 6)
+						ob.MouseEnter:Connect(function()
+							Tween(ob, { BackgroundTransparency = 0 }, AnimSpeed.Fast)
+						end)
+						ob.MouseLeave:Connect(function()
+							Tween(ob, { BackgroundTransparency = 1 }, AnimSpeed.Fast)
+						end)
+						ob.MouseButton1Click:Connect(function()
+							PlaySound("Click")
+							if multiSelect then
+								local fidx = table.find(selected, opt)
+								if fidx then table.remove(selected, fidx) else table.insert(selected, opt) end
+								rebuild()
+							else
+								selected = opt
+								rebuild()
+								opened = false
+								Tween(arrow, { Rotation = 0 }, AnimSpeed.Normal)
+								Tween(oh, { Size = UDim2.new(1, -28, 0, 0) }, AnimSpeed.Normal, nil, nil, function()
+									oh.Visible = false
+								end)
+							end
+							db.Text = "  " .. getDisplay()
+							callback(selected)
+						end)
+					end
+				end
+				rebuild()
+
+				obj._pool:Add(db.MouseButton1Click:Connect(function()
+					if not obj.enabled then return end
+					PlaySound("Click")
+					opened = not opened
+					if opened then
+						Tab.Window:_closeAllDropdowns()
+						oh.Visible = true
+						local targetH = math.min(#options * 32 + 8, 180)
+						Tween(arrow, { Rotation = 180 }, AnimSpeed.Normal)
+						Tween(oh, { Size = UDim2.new(1, -28, 0, targetH) }, AnimSpeed.Normal, Enum.EasingStyle.Back)
+					else
+						Tween(arrow, { Rotation = 0 }, AnimSpeed.Normal)
+						Tween(oh, { Size = UDim2.new(1, -28, 0, 0) }, AnimSpeed.Normal, nil, nil, function()
+							oh.Visible = false
+						end)
+					end
+				end))
+
+				function obj:SetValue(v)
+					selected = v
+					db.Text = "  " .. getDisplay()
+					rebuild()
+					callback(selected)
+					return self
+				end
+				function obj:GetValue() return selected end
+				function obj:Refresh(no)
+					options = no or options
+					rebuild()
+					return self
+				end
+				function obj:ForceClose()
+					if opened then
+						opened = false
+						Tween(arrow, { Rotation = 0 }, AnimSpeed.Normal)
+						Tween(oh, { Size = UDim2.new(1, -28, 0, 0) }, AnimSpeed.Normal, nil, nil, function()
+							oh.Visible = false
+						end)
+					end
+				end
+
+				Tab.Window:_registerDropdown(obj)
+
+				if flag then
+					Tab.Window.FlagGetters[flag] = function() return selected end
+					Tab.Window.FlagSetters[flag] = function(v) obj:SetValue(v) end
+					Tab.Window.FlagDefaults[flag] = multiSelect and {} or (dropConfig.Default or options[1] or "")
+					Tab.Window.Flags[flag] = obj
+				end
+
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:Input(inputConfig)
+				local text = inputConfig.Name or "Input"
+				local placeholder = inputConfig.Placeholder or ""
+				local default = inputConfig.Default or ""
+				local callback = wrapCallback(inputConfig.Callback or function() end, inputConfig.Debounce)
+				local flag = inputConfig.Flag
+				local obj = CreateElement()
+				obj.enabled = true
+				obj.frame = createElementFrame(60)
+
+				Create("TextLabel", {
+					Text = text,
+					Font = DefaultFont,
+					TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(14, 4),
+					Size = UDim2.new(1, -28, 0, 20),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				local ib = Create("TextBox", {
+					Text = default,
+					PlaceholderText = placeholder,
+					PlaceholderColor3 = Theme.TextMuted,
+					Font = DefaultFont,
+					TextSize = 12 + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundColor3 = Theme.Surface,
+					Size = UDim2.new(1, -28, 0, 30),
+					Position = UDim2.fromOffset(14, 26),
+					BorderSizePixel = 0,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				Corner(ib, 8)
+				Padding(ib, 0, 0, 8, 8)
+
+				obj._pool:Add(ib.FocusLost:Connect(function()
+					callback(ib.Text)
+				end))
+
+				function obj:SetValue(v)
+					ib.Text = tostring(v)
+					callback(ib.Text)
+					return self
+				end
+				function obj:GetValue() return ib.Text end
+
+				if flag then
+					Tab.Window.FlagGetters[flag] = function() return ib.Text end
+					Tab.Window.FlagSetters[flag] = function(v) obj:SetValue(v) end
+					Tab.Window.FlagDefaults[flag] = default
+					Tab.Window.Flags[flag] = obj
+				end
+
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:Keybind(bindConfig: KeybindConfig)
+				if not SafeCreateElement("KeybindConfig", bindConfig) then return nil end
+				local text = bindConfig.Name or "Keybind"
+				local currentKey = bindConfig.Default or Enum.KeyCode.E
+				local callback = bindConfig.Callback or function() end
+				local onChange = bindConfig.OnChange or function() end
+				local listening = false
+				local flag = bindConfig.Flag
+				local obj = CreateElement()
+				obj.enabled = true
+				obj.frame = createElementFrame(42)
+
+				Create("TextLabel", {
+					Text = text,
+					Font = DefaultFont,
+					TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(14, 0),
+					Size = UDim2.new(0.5, 0, 1, 0),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				local kb = Create("TextButton", {
+					Text = currentKey.Name,
+					Font = DefaultFontSemibold,
+					TextSize = 12 + AccessibilityFontSize,
+					TextColor3 = Theme.TextSecondary,
+					BackgroundColor3 = Theme.Surface,
+					Size = UDim2.fromOffset(100, 28),
+					Position = UDim2.new(1, -114, 0.5, 0),
+					AnchorPoint = Vector2.new(0, 0.5),
+					AutoButtonColor = false,
+					BorderSizePixel = 0,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				Corner(kb, 8)
+
+				obj._pool:Add(kb.MouseButton1Click:Connect(function()
+					if not obj.enabled then return end
+					listening = true
+					kb.Text = "..."
+					Tween(kb, { BackgroundColor3 = Theme.PrimaryDark }, AnimSpeed.Fast)
+				end))
+
+				obj._pool:Add(UIS.InputBegan:Connect(function(input, gpe)
+					if gpe then return end
+					if listening and input.UserInputType == Enum.UserInputType.Keyboard then
+						listening = false
+						if input.KeyCode ~= Enum.KeyCode.Unknown then
+							currentKey = input.KeyCode
+						end
+						kb.Text = currentKey.Name
+						Tween(kb, { BackgroundColor3 = Theme.Surface }, AnimSpeed.Fast)
+						onChange(currentKey)
+					elseif not listening and input.UserInputType == Enum.UserInputType.Keyboard then
+						if input.KeyCode == currentKey then
+							callback()
+						end
+					end
+				end))
+
+				function obj:SetKey(k)
+					currentKey = k
+					kb.Text = currentKey.Name
+					return self
+				end
+				function obj:GetKey() return currentKey end
+
+				if flag then
+					Tab.Window.FlagGetters[flag] = function() return currentKey end
+					Tab.Window.FlagSetters[flag] = function(v)
+						if typeof(v) == "EnumItem" then obj:SetKey(v) end
+					end
+					Tab.Window.FlagDefaults[flag] = bindConfig.Default or Enum.KeyCode.E
+					Tab.Window.Flags[flag] = obj
+				end
+
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:ColorPicker(cpConfig: ColorPickerConfig)
+				if not SafeCreateElement("ColorPickerConfig", cpConfig) then return nil end
+				local text = cpConfig.Name or "Color Picker"
+				local default = cpConfig.Default or Color3.fromRGB(255, 255, 255)
+				local callback = cpConfig.Callback or function() end
+				local flag = cpConfig.Flag
+				local color = default
+				local h, s, v = color:ToHSV()
+				local opened = false
+				local obj = CreateElement()
+				obj.enabled = true
+				obj.frame = createElementFrame(42)
+
+				Create("TextLabel", {
+					Text = text,
+					Font = DefaultFont,
+					TextSize = (IsMobile and 14 or 13) + AccessibilityFontSize,
+					TextColor3 = Theme.Text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(14, 0),
+					Size = UDim2.new(0.6, 0, 1, 0),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				local preview = Create("Frame", {
+					Size = UDim2.fromOffset(36, 24),
+					Position = UDim2.new(1, -50, 0.5, 0),
+					AnchorPoint = Vector2.new(0, 0.5),
+					BackgroundColor3 = color,
+					BorderSizePixel = 0,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+				Corner(preview, 6)
+
+				local cpButton = Create("TextButton", {
+					Text = "",
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					ZIndex = 15,
+					Parent = obj.frame
+				})
+
+				local cpPanel = Create("Frame", {
+					Size = UDim2.fromOffset(220, 200),
+					Position = UDim2.fromOffset(0, 0),
+					BackgroundColor3 = Theme.BackgroundSecondary,
+					BorderSizePixel = 0,
+					Visible = false,
+					ZIndex = 300,
+					Parent = Tab.Window.Gui
+				})
+				Corner(cpPanel, 12)
+				Shadow(cpPanel, 0.4)
+				Padding(cpPanel, 10, 10, 10, 10)
+
+				local svBox = Create("Frame", {
+					Size = UDim2.new(1, 0, 0, 120),
+					BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 301,
+					Parent = cpPanel
+				})
+				Corner(svBox, 8)
+
+				local svCursor = Create("Frame", {
+					Size = UDim2.fromOffset(14, 14),
+					Position = UDim2.new(s, 0, 1 - v, 0),
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 303,
+					Parent = svBox
+				})
+				Corner(svCursor, 999)
+
+				local hueBar = Create("Frame", {
+					Size = UDim2.new(1, 0, 0, 18),
+					Position = UDim2.fromOffset(0, 132),
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 301,
+					Parent = cpPanel
+				})
+				Corner(hueBar, 6)
+				Create("UIGradient", {
+					Color = ColorSequence.new({
+						ColorSequenceKeypoint.new(0, Color3.fromHSV(0, 1, 1)),
+						ColorSequenceKeypoint.new(0.167, Color3.fromHSV(0.167, 1, 1)),
+						ColorSequenceKeypoint.new(0.333, Color3.fromHSV(0.333, 1, 1)),
+						ColorSequenceKeypoint.new(0.5, Color3.fromHSV(0.5, 1, 1)),
+						ColorSequenceKeypoint.new(0.667, Color3.fromHSV(0.667, 1, 1)),
+						ColorSequenceKeypoint.new(0.833, Color3.fromHSV(0.833, 1, 1)),
+						ColorSequenceKeypoint.new(1, Color3.fromHSV(1, 1, 1)),
+					}),
+					Parent = hueBar
+				})
+
+				local hueCursor = Create("Frame", {
+					Size = UDim2.fromOffset(6, 18),
+					Position = UDim2.new(h, 0, 0, 0),
+					AnchorPoint = Vector2.new(0.5, 0),
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 302,
+					Parent = hueBar
+				})
+				Corner(hueCursor, 3)
+
+				local function applyColor()
+					color = Color3.fromHSV(h, s, v)
+					preview.BackgroundColor3 = color
+					svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+					svCursor.Position = UDim2.new(s, 0, 1 - v, 0)
+					hueCursor.Position = UDim2.new(h, 0, 0, 0)
+					callback(color)
+				end
+
+				local draggingSV = false
+				local draggingHue = false
+
+				local svBtn = Create("TextButton", {
+					Text = "",
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					ZIndex = 304,
+					Parent = svBox
+				})
+
+				obj._pool:Add(svBtn.InputBegan:Connect(function(i)
+					if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+						draggingSV = true
+						s = math.clamp((i.Position.X - svBox.AbsolutePosition.X) / svBox.AbsoluteSize.X, 0, 1)
+						v = 1 - math.clamp((i.Position.Y - svBox.AbsolutePosition.Y) / svBox.AbsoluteSize.Y, 0, 1)
+						applyColor()
+					end
+				end))
+
+				local hueBtn = Create("TextButton", {
+					Text = "",
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					ZIndex = 303,
+					Parent = hueBar
+				})
+
+				obj._pool:Add(hueBtn.InputBegan:Connect(function(i)
+					if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+						draggingHue = true
+						h = math.clamp((i.Position.X - hueBar.AbsolutePosition.X) / hueBar.AbsoluteSize.X, 0, 1)
+						applyColor()
+					end
+				end))
+
+				obj._pool:Add(UIS.InputChanged:Connect(function(i)
+					if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
+						if draggingSV then
+							s = math.clamp((i.Position.X - svBox.AbsolutePosition.X) / svBox.AbsoluteSize.X, 0, 1)
+							v = 1 - math.clamp((i.Position.Y - svBox.AbsolutePosition.Y) / svBox.AbsoluteSize.Y, 0, 1)
+							applyColor()
+						elseif draggingHue then
+							h = math.clamp((i.Position.X - hueBar.AbsolutePosition.X) / hueBar.AbsoluteSize.X, 0, 1)
+							applyColor()
+						end
+					end
+				end))
+
+				obj._pool:Add(UIS.InputEnded:Connect(function(i)
+					if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+						draggingSV = false
+						draggingHue = false
+					end
+				end))
+
+				obj._pool:Add(cpButton.MouseButton1Click:Connect(function()
+					if not obj.enabled then return end
+					opened = not opened
+					PlaySound("Click")
+					if opened then
+						local absPos = obj.frame.AbsolutePosition
+						local absSize = obj.frame.AbsoluteSize
+						cpPanel.Position = UDim2.fromOffset(absPos.X + absSize.X + 8, absPos.Y)
+						cpPanel.Visible = true
+						Tween(cpPanel, { Size = UDim2.fromOffset(220, 200) }, AnimSpeed.Normal, Enum.EasingStyle.Back)
+					else
+						Tween(cpPanel, { Size = UDim2.fromOffset(0, 0) }, AnimSpeed.Normal, nil, nil, function()
+							cpPanel.Visible = false
+						end)
+					end
+				end))
+
+				function obj:SetValue(c)
+					color = c
+					h, s, v = c:ToHSV()
+					applyColor()
+					return self
+				end
+				function obj:GetValue() return color end
+
+				if flag then
+					Tab.Window.FlagGetters[flag] = function() return color end
+					Tab.Window.FlagSetters[flag] = function(val)
+						if typeof(val) == "Color3" then obj:SetValue(val) end
+					end
+					Tab.Window.FlagDefaults[flag] = default
+					Tab.Window.Flags[flag] = obj
+				end
+
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:Label(lblConfig)
+				local text = lblConfig.Text or "Label"
+				local obj = CreateElement()
+				obj.frame = createElementFrame(34)
+				local lbl = Create("TextLabel", {
+					Text = text,
+					Font = DefaultFontSemibold,
+					TextSize = 13 + AccessibilityFontSize,
+					TextColor3 = Theme.TextSecondary,
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, -28, 1, 0),
+					Position = UDim2.fromOffset(14, 0),
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				function obj:SetText(t) lbl.Text = t return self end
+				function obj:GetText() return lbl.Text end
+				Tab.Window:_registerElement(text, obj)
+				return obj
+			end
+
+			function Tab:Paragraph(paraConfig: ParagraphConfig)
+				local pTitle = paraConfig.Title or "Paragraph"
+				local content = paraConfig.Content or ""
+				local obj = CreateElement()
+
+				obj.frame = Create("Frame", {
+					Size = UDim2.new(1, 0, 0, 0),
+					AutomaticSize = Enum.AutomaticSize.Y,
+					BackgroundColor3 = Theme.BackgroundSecondary,
+					BorderSizePixel = 0,
+					ZIndex = 13,
+					Parent = Tab.Page
+				})
+				Corner(obj.frame, 10)
+				Stroke(obj.frame, "Border", 1, 0.6)
+				Padding(obj.frame, 12, 14, 14, 14)
+				List(obj.frame, 4)
+
+				Create("TextLabel", {
+					Text = pTitle,
+					Font = DefaultFontBold,
+					TextSize = 14 + AccessibilityFontSize,
+					TextColor3 = Theme.Primary,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 20),
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				Create("TextLabel", {
+					Text = content,
+					Font = DefaultFont,
+					TextSize = 12 + AccessibilityFontSize,
+					TextColor3 = Theme.TextSecondary,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Top,
+					TextWrapped = true,
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 0),
+					AutomaticSize = Enum.AutomaticSize.Y,
+					ZIndex = 14,
+					Parent = obj.frame
+				})
+
+				Tab.Window:_registerElement(pTitle, obj)
+				return obj
+			end
+
+			function Tab:Divider()
+				Create("Frame", {
+					Size = UDim2.new(1, 0, 0, 1),
+					BackgroundColor3 = Theme.Border,
+					BackgroundTransparency = 0.5,
+					BorderSizePixel = 0,
+					ZIndex = 13,
+					Parent = Tab.Page
+				})
+			end
+
+			function Tab:Spacer(height: number?)
+				Create("Frame", {
+					Size = UDim2.new(1, 0, 0, height or 10),
+					BackgroundTransparency = 1,
+					ZIndex = 13,
+					Parent = Tab.Page
+				})
+			end
+
+			return Tab
+		end
+
+		return SectionObj
+	end
+
+	self:PushConfigState()
+	table.insert(Library.Windows, self)
+
+	return self
+end
+
+return Library
